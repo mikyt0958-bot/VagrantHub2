@@ -1,5 +1,5 @@
 -- [[ POPKAHUB - VAGRANT SURVIVAL ULTIMATE EDITION ]] --
--- [VERSION 1.8 - SILENT AIM & RECOIL OVERHAUL] LocalScript
+-- [VERSION 1.9 - AIM FIXES & SURVIVAL UTILITIES] LocalScript
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
+local Mouse = LocalPlayer:GetMouse()
 
 -- Состояние версии
 local IsPremium = false
@@ -39,6 +40,9 @@ local Settings = {
     RainbowESP = false,
     AutoLoot = false,
     AutoEat = false,
+    AutoSwing = false,
+    EnemyAlert = true,
+    AntiAFK = true,
     FastPrompt = false,
     CustomCrosshair = false,
     RainbowUI = false,
@@ -78,6 +82,16 @@ local DefaultLighting = {
     FogEnd = Lighting.FogEnd
 }
 
+-- Anti-AFK
+local VirtualUser = game:GetService("VirtualUser")
+LocalPlayer.Idled:Connect(function()
+    if Settings.AntiAFK then
+        VirtualUser:Button2Down(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+        task.wait(1)
+        VirtualUser:Button2Up(Vector2.new(0,0), workspace.CurrentCamera.CFrame)
+    end
+end)
+
 -- Wall Check
 local function IsVisible(targetPart)
     if not Settings.AimbotWallCheck then return true end
@@ -95,7 +109,7 @@ local function IsVisible(targetPart)
     return result.Instance:IsDescendantOf(targetPart.Parent)
 end
 
--- Поиск цели для Silent Aim & Aimbot
+-- Поиск цели (Исправлен учет AimbotDistance)
 local function GetClosestTarget(maxFovLimit)
     local closestPart = nil
     local maxFOV = maxFovLimit or Settings.AimbotFOV
@@ -109,7 +123,8 @@ local function GetClosestTarget(maxFovLimit)
                 local trgHum = plr.Character:FindFirstChildOfClass("Humanoid")
                 if head and trgHum and trgHum.Health > 0 then
                     local worldDist = (localHRP.Position - head.Position).Magnitude
-                    if worldDist <= Settings.ESPDistance then
+                    -- ИСПРАВЛЕНИЕ: Точный учет AimbotDistance
+                    if worldDist <= Settings.AimbotDistance then
                         local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
                         if onScreen then
                             local fovDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
@@ -126,32 +141,40 @@ local function GetClosestTarget(maxFovLimit)
     return closestPart
 end
 
--- Перехвачик Silent Aim (Metatable Hook)
+-- ИСПРАВЛЕНИЕ SILENT AIM: безопасный перехват Mouse.Hit/Target и Raycast
 local gmt = getrawmetatable and getrawmetatable(game)
 if gmt and setreadonly then
     setreadonly(gmt, false)
     local oldIndex = gmt.__index
     local oldNamecall = gmt.__namecall
 
+    gmt.__index = newcclosure(function(self, idx)
+        if IsPremium and Settings.SilentAim and not checkcaller() then
+            if self == Mouse and (idx == "Hit" or idx == "Target") then
+                local targetHead = GetClosestTarget(Settings.SilentAimFOV)
+                if targetHead then
+                    if idx == "Hit" then
+                        return targetHead.CFrame
+                    elseif idx == "Target" then
+                        return targetHead
+                    end
+                end
+            end
+        end
+        return oldIndex(self, idx)
+    end)
+
     gmt.__namecall = newcclosure(function(self, ...)
         local method = getnamecallmethod()
         local args = {...}
 
         if IsPremium and Settings.SilentAim and not checkcaller() then
-            if method == "Raycast" or method == "FindPartOnRay" or method == "FindPartOnRayWithIgnoreList" or method == "FireServer" then
+            if method == "Raycast" and args[1] and args[2] then
                 local targetHead = GetClosestTarget(Settings.SilentAimFOV)
                 if targetHead then
-                    if method == "Raycast" and args[1] and args[2] then
-                        args[2] = (targetHead.Position - args[1]).Unit * 1000
-                        return oldNamecall(self, unpack(args))
-                    elseif method == "FireServer" then
-                        for i, arg in ipairs(args) do
-                            if typeof(arg) == "Vector3" then
-                                args[i] = targetHead.Position
-                            elseif typeof(arg) == "CFrame" then
-                                args[i] = CFrame.new(arg.Position, targetHead.Position)
-                            end
-                        end
+                    local dir = (targetHead.Position - args[1])
+                    if dir.Magnitude > 0.001 then
+                        args[2] = dir.Unit * 1000
                         return oldNamecall(self, unpack(args))
                     end
                 end
@@ -162,7 +185,7 @@ if gmt and setreadonly then
     setreadonly(gmt, true)
 end
 
--- Полный вырез всех эффектов Vagrant Survival (No Effects)
+-- Вырез визуалов
 local function PurgeEffects()
     pcall(function()
         if workspace:FindFirstChildOfClass("Terrain") then
@@ -252,9 +275,22 @@ end
 
 -- GUI Init
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "PopkaHubGui_V8"
+ScreenGui.Name = "PopkaHubGui_V9"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Warning Label for Proximity Alert
+local AlertLabel = Instance.new("TextLabel")
+AlertLabel.Size = UDim2.new(0, 350, 0, 30)
+AlertLabel.Position = UDim2.new(0.5, -175, 0.15, 0)
+AlertLabel.BackgroundColor3 = Color3.fromRGB(200, 30, 30)
+AlertLabel.BackgroundTransparency = 0.3
+AlertLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+AlertLabel.Font = Enum.Font.GothamBold
+AlertLabel.TextSize = 12
+AlertLabel.Visible = false
+AlertLabel.Parent = ScreenGui
+Instance.new("UICorner", AlertLabel).CornerRadius = UDim.new(0, 6)
 
 local ToggleButton = Instance.new("ImageButton")
 ToggleButton.Size = UDim2.new(0, 48, 0, 48)
@@ -430,7 +466,7 @@ table.insert(ThemeElements.Texts, Title)
 local VersionLabel = Instance.new("TextLabel")
 VersionLabel.Size = UDim2.new(0, 50, 1, 0)
 VersionLabel.Position = UDim2.new(1, -60, 0, 0)
-VersionLabel.Text = "[1.8]"
+VersionLabel.Text = "[1.9]"
 VersionLabel.TextColor3 = Color3.fromRGB(100, 100, 120)
 VersionLabel.BackgroundTransparency = 1
 VersionLabel.TextSize = 11
@@ -790,9 +826,9 @@ local function BuildMenuUI()
     CreateToggle(AimSub, "Wall Check (Obstacle Detection)", "AimbotWallCheck")
     CreateSlider(AimSub, "Smoothness", "AimbotSmooth", 0, 10, 1)
     CreateSlider(AimSub, "FOV Radius", "AimbotFOV", 20, 500, 5)
-    CreateSlider(AimSub, "Max Distance", "AimbotDistance", 50, 2000, 50)
+    CreateSlider(AimSub, "Max Distance (Distance Fix)", "AimbotDistance", 50, 2500, 50)
 
-    -- Silent Aim только в Premium
+    -- Silent Aim (Premium Only)
     if IsPremium then
         local SilentSub = CreateExpandableSection(CombatPage, "Silent Aim (Premium Exclusive)", "SilentAim")
         CreateSlider(SilentSub, "Silent Aim FOV", "SilentAimFOV", 50, 500, 10)
@@ -822,13 +858,15 @@ local function BuildMenuUI()
     CreateToggle(ESPSub, "Bottom Snapline Tracers", "ESPTracerLines")
     CreateToggle(ESPSub, "Chroma Rainbow ESP Colors", "RainbowESP")
 
-    -- Спец-ESP и Автоматизация Vagrant Survival
+    -- Vagrant Survival Automation & Utilities
     local VagrantSub = CreateExpandableSection(VisualPage, "Vagrant Survival Automation & ESP", "ESPItem")
     CreateToggle(VagrantSub, "Vagrant Wild Animals & Mutants ESP", "ESPNPC")
     CreateToggle(VagrantSub, "Vagrant Ores & Resource ESP", "ESPResource")
     CreateToggle(VagrantSub, "Vagrant Auto Pickup Loot (Radius)", "AutoLoot")
     CreateToggle(VagrantSub, "Vagrant Auto Eat & Drink (Low HP/Stats)", "AutoEat")
-    CreateToggle(VagrantSub, "Vagrant Fast Instant Prompt (No Hold Delay)", "FastPrompt")
+    CreateToggle(VagrantSub, "Vagrant Auto Swing Mine / Chop", "AutoSwing")
+    CreateToggle(VagrantSub, "Vagrant Enemy Proximity Alert (150m)", "EnemyAlert")
+    CreateToggle(VagrantSub, "Vagrant Fast Instant Prompt (No Hold)", "FastPrompt")
 
     local maxEspDist = IsPremium and 5000 or 800
     CreateSlider(ESPSub, "Render Distance", "ESPDistance", 100, maxEspDist, 50)
@@ -865,9 +903,10 @@ local function BuildMenuUI()
 
     CreateToggle(VisualPage, "Fullbright Daylight", "Fullbright", function() UpdateLighting() end)
     CreateToggle(VisualPage, "Night Mode Ambiance", "NightMode", function() UpdateLighting() end)
-    CreateToggle(VisualPage, "Disable FX, Foliage & World Atmosphere (No Effects)", "NoEffects", function() PurgeEffects() end)
+    CreateToggle(VisualPage, "Disable FX, Foliage & Atmosphere (No Effects)", "NoEffects", function() PurgeEffects() end)
 
     -- Settings Page
+    CreateToggle(SettingPage, "Anti-AFK Disconnect Protection", "AntiAFK")
     if IsPremium then
         CreateToggle(SettingPage, "Rainbow Theme Animation", "RainbowUI")
     end
@@ -941,12 +980,12 @@ local function AddChangelogItem(ver, date, items)
     end
 end
 
-AddChangelogItem("1.8", "August 2026", {
-    "Added Silent Aim (Premium Only)",
-    "Completely revamped Universal No Recoil & No Spread",
-    "Added Vagrant Fast Instant Proximity Interaction",
-    "Added Vagrant Auto Eat & Drink logic",
-    "Added Vagrant Ores, Resources & Scrap ESP"
+AddChangelogItem("1.9", "August 2026", {
+    "Fixed Aim Distance checking in GetClosestTarget",
+    "Fixed Camera Float Up / Crash bug caused by Silent Aim",
+    "Added Vagrant Auto Swing / Mine / Chop tool automation",
+    "Added Vagrant Enemy Proximity Radar Alert",
+    "Added Anti-AFK disconnect protection"
 })
 
 -- Система конфигов
@@ -1144,7 +1183,7 @@ local function UpdateFly()
     end
 end
 
--- Fast Interaction Hook (Vagrant Instant Interaction)
+-- Fast Interaction Hook
 ProximityPromptService.PromptButtonHoldBegan:Connect(function(prompt)
     if Settings.FastPrompt then
         fireproximityprompt(prompt)
@@ -1256,7 +1295,6 @@ local function UpdateVagrantItemESP(localHRP)
     end
 end
 
--- ESP Руд и полезных ископаемых Vagrant Survival
 local function UpdateVagrantResourceESP(localHRP)
     if not Settings.ESPResource then
         for _, gui in pairs(ResourceCache) do gui:Destroy() end
@@ -1266,7 +1304,7 @@ local function UpdateVagrantResourceESP(localHRP)
 
     for _, v in ipairs(workspace:GetDescendants()) do
         local nameLower = v.Name:lower()
-        if (v:IsA("Model") or v:IsA("BasePart")) and (nameLower:find("ore") or nameLower:find("rock") or nameLower:find("stone") or nameLower:find("iron") or nameLower:find("sulfur") or nameLower:find("scrap")) then
+        if (v:IsA("Model") or v:IsA("BasePart")) and (nameLower:find("ore") or nameLower:find("rock") or nameLower:find("stone") or nameLower:find("iron") or nameLower:find("sulfur") or nameLower:find("scrap") or nameLower:find("tree")) then
             local part = v:IsA("BasePart") and v or (v.PrimaryPart or v:FindFirstChildOfClass("BasePart"))
             if part and localHRP then
                 local dist = math.floor((localHRP.Position - part.Position).Magnitude)
@@ -1385,6 +1423,33 @@ RunService.RenderStepped:Connect(function()
     UpdateVagrantResourceESP(localHRP)
     UpdateVagrantNPCESP(localHRP)
 
+    -- Radar Warning Alert for Players nearby
+    if Settings.EnemyAlert and localHRP then
+        local nearestEnemy = nil
+        local minDist = 150
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer and plr.Character then
+                local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
+                local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+                if hrp and hum and hum.Health > 0 then
+                    local d = (localHRP.Position - hrp.Position).Magnitude
+                    if d < minDist then
+                        minDist = d
+                        nearestEnemy = plr
+                    end
+                end
+            end
+        end
+        if nearestEnemy then
+            AlertLabel.Text = string.format("⚠️ ENEMY NEARBY: %s [%dm]", nearestEnemy.Name, math.floor(minDist))
+            AlertLabel.Visible = true
+        else
+            AlertLabel.Visible = false
+        end
+    else
+        AlertLabel.Visible = false
+    end
+
     -- Custom Crosshair
     if Settings.CustomCrosshair then
         local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
@@ -1433,7 +1498,7 @@ RunService.RenderStepped:Connect(function()
         SilentFOVCircle.Visible = false
     end
 
-    -- Player ESP, Box, Tracers & HealthBars
+    -- Player ESP
     for _, player in ipairs(Players:GetPlayers()) do
         local boxKey = player.Name .. "_Box"
         local tracerKey = player.Name .. "_Tracer"
@@ -1601,7 +1666,24 @@ task.spawn(function()
     end
 end)
 
--- Vagrant Auto Eat & Drink Routine
+-- Vagrant Auto Eat & Auto Swing Automation
+task.spawn(function()
+    while task.wait(0.3) do
+        if LocalPlayer.Character then
+            local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            local tool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            
+            -- Auto Swing при зажатом инструменте рядом с ресурсами
+            if Settings.AutoSwing and tool then
+                local toolName = tool.Name:lower()
+                if toolName:find("pick") or toolName:find("axe") or toolName:find("rock") or toolName:find("hammer") or toolName:find("knife") then
+                    tool:Activate()
+                end
+            end
+        end
+    end
+end)
+
 task.spawn(function()
     while task.wait(2) do
         if Settings.AutoEat and LocalPlayer.Character then
