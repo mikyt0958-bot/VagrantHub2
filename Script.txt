@@ -1,5 +1,5 @@
 -- [[ POPKAHUB - VAGRANT SURVIVAL ULTIMATE EDITION ]] --
--- [VERSION 2.1 - COMBAT AUXILIARY & VISUAL COSMETICS UPDATE] LocalScript
+-- [VERSION 2.2 - COSMETICS, SPIN, RAINBOW FOV & COMBAT REFINEMENT UPDATE]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -12,11 +12,9 @@ local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
 local Mouse = LocalPlayer:GetMouse()
 
--- Состояние версии
 local IsPremium = false
 local PremiumKey = "PopkaHubPrem"
 
--- Расширенные настройки
 local Settings = {
     Aimbot = false,
     AimbotFOV = 150,
@@ -24,6 +22,7 @@ local Settings = {
     AimbotSmooth = 3,
     AimbotWallCheck = true,
     Triggerbot = false,
+    TriggerbotDelay = 0.05,
     HitboxExpander = false,
     HitboxSize = 4,
     ESP = false,
@@ -39,8 +38,12 @@ local Settings = {
     ESPTracerLines = false,
     ESPHealthBar = false,
     RainbowESP = false,
+    RainbowFOV = false,
     TransparentHat = false,
+    WingMode = "Angel", -- "Angel" или "Demon"
     TransparentWings = false,
+    LocalSpin = false,
+    SpinSpeed = 12,
     AutoLoot = false,
     AutoEat = false,
     AutoHeal = false,
@@ -88,7 +91,7 @@ local DefaultLighting = {
     FogEnd = Lighting.FogEnd
 }
 
--- Anti-AFK
+-- Anti-AFK Защита
 local VirtualUser = game:GetService("VirtualUser")
 LocalPlayer.Idled:Connect(function()
     if Settings.AntiAFK then
@@ -98,7 +101,6 @@ LocalPlayer.Idled:Connect(function()
     end
 end)
 
--- Проверка препятствий (Wall Check)
 local function IsVisible(targetPart)
     if not Settings.AimbotWallCheck then return true end
     local origin = Camera.CFrame.Position
@@ -115,7 +117,6 @@ local function IsVisible(targetPart)
     return result.Instance:IsDescendantOf(targetPart.Parent)
 end
 
--- Безопасный поиск ближайшей цели
 local function GetClosestTarget(maxFovLimit)
     local closestPart = nil
     local maxFOV = maxFovLimit or Settings.AimbotFOV
@@ -146,7 +147,6 @@ local function GetClosestTarget(maxFovLimit)
     return closestPart
 end
 
--- Очистка визуальных эффектов
 local function PurgeEffects()
     pcall(function()
         if workspace:FindFirstChildOfClass("Terrain") then
@@ -191,7 +191,6 @@ local function PurgeEffects()
     for _, v in ipairs(Lighting:GetDescendants()) do HandleEffect(v) end
 end
 
--- Значок PopkaHub над головой
 local function ApplyUserBadge(char)
     if not char then return end
     local head = char:FindFirstChild("Head")
@@ -234,7 +233,7 @@ local function ApplyUserBadge(char)
     end
 end
 
--- Применение полупрозрачных визуалов (Китайская шляпа / Крылья)
+-- ДЕТАЛИЗИРОВАННАЯ ШЛЯПА И ДЕМОНИЧЕСКИЕ/АНГЕЛЬСКИЕ КРЫЛЬЯ
 local function ApplyCharacterCosmetics(char)
     if not char then return end
     local head = char:FindFirstChild("Head")
@@ -247,79 +246,117 @@ local function ApplyCharacterCosmetics(char)
         cosmeticFolder.Parent = char
     end
 
-    -- Полупрозрачная китайская шляпа
+    -- Детализированная китайская шляпа
     local hat = cosmeticFolder:FindFirstChild("AsianHat")
     if Settings.TransparentHat and head then
         if not hat then
-            hat = Instance.new("Part")
+            hat = Instance.new("Model")
             hat.Name = "AsianHat"
-            hat.Size = Vector3.new(3, 0.8, 3)
-            hat.CanCollide = false
-            hat.Massless = true
-            hat.Material = Enum.Material.ForceField
-            hat.Transparency = 0.45
-            hat.Color = Settings.UIColor
-            
+
+            local mainCone = Instance.new("Part")
+            mainCone.Name = "MainCone"
+            mainCone.Size = Vector3.new(3.2, 1.2, 3.2)
+            mainCone.CanCollide = false
+            mainCone.Massless = true
+            mainCone.Material = Enum.Material.ForceField
+            mainCone.Transparency = 0.35
+            mainCone.Color = Settings.UIColor
+            mainCone.Parent = hat
+
             local mesh = Instance.new("SpecialMesh")
             mesh.MeshType = Enum.MeshType.FileMesh
             mesh.MeshId = "rbxassetid://1033714"
-            mesh.Scale = Vector3.new(2.4, 1.4, 2.4)
-            mesh.Parent = hat
+            mesh.Scale = Vector3.new(2.6, 1.6, 2.6)
+            mesh.Parent = mainCone
 
-            local weld = Instance.new("Weld")
-            weld.Part0 = head
-            weld.Part1 = hat
-            weld.C0 = CFrame.new(0, 0.75, 0)
-            weld.Parent = hat
+            local w1 = Instance.new("Weld")
+            w1.Part0 = head
+            w1.Part1 = mainCone
+            w1.C0 = CFrame.new(0, 0.8, 0)
+            w1.Parent = mainCone
+
+            -- Детализированные ленты (Ribbons)
+            local function CreateRibbon(name, offset)
+                local r = Instance.new("Part")
+                r.Name = name
+                r.Size = Vector3.new(0.1, 1.4, 0.2)
+                r.CanCollide = false
+                r.Massless = true
+                r.Material = Enum.Material.SmoothPlastic
+                r.Transparency = 0.2
+                r.Color = Settings.UIColor
+                r.Parent = hat
+
+                local rw = Instance.new("Weld")
+                rw.Part0 = head
+                rw.Part1 = r
+                rw.C0 = offset
+                rw.Parent = r
+            end
+
+            CreateRibbon("LeftRibbon", CFrame.new(-0.7, -0.3, 0) * CFrame.Angles(0, 0, math.rad(12)))
+            CreateRibbon("RightRibbon", CFrame.new(0.7, -0.3, 0) * CFrame.Angles(0, 0, math.rad(-12)))
 
             hat.Parent = cosmeticFolder
         else
-            hat.Color = Settings.UIColor
+            for _, p in ipairs(hat:GetChildren()) do
+                if p:IsA("BasePart") then p.Color = Settings.UIColor end
+            end
         end
     elseif hat then
         hat:Destroy()
     end
 
-    -- Полупрозрачные крылья
+    -- Кастомизация крыльев (Демон / Ангел)
     local wings = cosmeticFolder:FindFirstChild("Wings")
     if Settings.TransparentWings and torso then
-        if not wings then
+        local currentWingTag = Settings.WingMode
+        if not wings or wings:getAttribute("Mode") ~= currentWingTag then
+            if wings then wings:Destroy() end
             wings = Instance.new("Model")
             wings.Name = "Wings"
+            wings:SetAttribute("Mode", currentWingTag)
 
-            local function CreateWingPart(name, cfOffset, size)
+            local function CreateWingPart(cfOffset, size, angle)
                 local p = Instance.new("Part")
-                p.Name = name
                 p.Size = size
                 p.CanCollide = false
                 p.Massless = true
                 p.Material = Enum.Material.ForceField
-                p.Transparency = 0.4
+                p.Transparency = 0.35
                 p.Color = Settings.UIColor
                 p.Parent = wings
 
                 local w = Instance.new("Weld")
                 w.Part0 = torso
                 w.Part1 = p
-                w.C0 = cfOffset
+                w.C0 = cfOffset * angle
                 w.Parent = p
                 return p
             end
 
-            -- Левое крыло
-            CreateWingPart("L1", CFrame.new(-1.6, 1, 0.6) * CFrame.Angles(0, math.rad(-25), math.rad(30)), Vector3.new(0.2, 2.6, 1.2))
-            CreateWingPart("L2", CFrame.new(-2.6, 1.8, 0.8) * CFrame.Angles(0, math.rad(-40), math.rad(45)), Vector3.new(0.2, 2.2, 1))
+            if currentWingTag == "Angel" then
+                -- Ангельские крылья (многослойные перья)
+                CreateWingPart(CFrame.new(-1.8, 1.2, 0.5), Vector3.new(0.2, 2.8, 1.2), CFrame.Angles(0, math.rad(-20), math.rad(35)))
+                CreateWingPart(CFrame.new(-2.8, 2.0, 0.7), Vector3.new(0.2, 2.4, 1.0), CFrame.Angles(0, math.rad(-35), math.rad(50)))
+                CreateWingPart(CFrame.new(-3.4, 2.6, 0.9), Vector3.new(0.2, 1.8, 0.8), CFrame.Angles(0, math.rad(-45), math.rad(65)))
 
-            -- Правое крыло
-            CreateWingPart("R1", CFrame.new(1.6, 1, 0.6) * CFrame.Angles(0, math.rad(25), math.rad(-30)), Vector3.new(0.2, 2.6, 1.2))
-            CreateWingPart("R2", CFrame.new(2.6, 1.8, 0.8) * CFrame.Angles(0, math.rad(40), math.rad(-45)), Vector3.new(0.2, 2.2, 1))
+                CreateWingPart(CFrame.new(1.8, 1.2, 0.5), Vector3.new(0.2, 2.8, 1.2), CFrame.Angles(0, math.rad(20), math.rad(-35)))
+                CreateWingPart(CFrame.new(2.8, 2.0, 0.7), Vector3.new(0.2, 2.4, 1.0), CFrame.Angles(0, math.rad(35), math.rad(-50)))
+                CreateWingPart(CFrame.new(3.4, 2.6, 0.9), Vector3.new(0.2, 1.8, 0.8), CFrame.Angles(0, math.rad(45), math.rad(-65)))
+            else
+                -- Демонические крылья (шипы и мембрана)
+                CreateWingPart(CFrame.new(-1.6, 1.4, 0.6), Vector3.new(0.25, 3.2, 0.6), CFrame.Angles(0, math.rad(-30), math.rad(40)))
+                CreateWingPart(CFrame.new(-2.9, 1.6, 0.8), Vector3.new(0.2, 1.8, 2.2), CFrame.Angles(0, math.rad(-45), math.rad(15)))
+                
+                CreateWingPart(CFrame.new(1.6, 1.4, 0.6), Vector3.new(0.25, 3.2, 0.6), CFrame.Angles(0, math.rad(30), math.rad(-40)))
+                CreateWingPart(CFrame.new(2.9, 1.6, 0.8), Vector3.new(0.2, 1.8, 2.2), CFrame.Angles(0, math.rad(45), math.rad(-15)))
+            end
 
             wings.Parent = cosmeticFolder
         else
             for _, p in ipairs(wings:GetChildren()) do
-                if p:IsA("BasePart") then
-                    p.Color = Settings.UIColor
-                end
+                if p:IsA("BasePart") then p.Color = Settings.UIColor end
             end
         end
     elseif wings then
@@ -327,13 +364,12 @@ local function ApplyCharacterCosmetics(char)
     end
 end
 
--- Инициализация GUI
+-- GUI Инициализация
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "PopkaHubGui_V21"
+ScreenGui.Name = "PopkaHubGui_V22"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
--- Предупреждающая плашка радара
 local AlertLabel = Instance.new("TextLabel")
 AlertLabel.Size = UDim2.new(0, 350, 0, 30)
 AlertLabel.Position = UDim2.new(0.5, -175, 0.15, 0)
@@ -363,7 +399,6 @@ IconUIStroke.Thickness = 1.5
 IconUIStroke.Parent = ToggleButton
 table.insert(ThemeElements.Strokes, IconUIStroke)
 
--- Выбор версии
 local EditionFrame = Instance.new("Frame")
 EditionFrame.Size = UDim2.new(0, 320, 0, 180)
 EditionFrame.Position = UDim2.new(0.5, -160, 0.5, -90)
@@ -413,7 +448,6 @@ PremiumBtn.Parent = EditionFrame
 Instance.new("UICorner", PremiumBtn).CornerRadius = UDim.new(0, 8)
 table.insert(ThemeElements.Backgrounds, PremiumBtn)
 
--- Окно ввода ключа
 local KeyFrame = Instance.new("Frame")
 KeyFrame.Size = UDim2.new(0, 300, 0, 160)
 KeyFrame.Position = UDim2.new(0.5, -150, 0.5, -80)
@@ -465,7 +499,6 @@ SubmitBtn.Parent = KeyFrame
 Instance.new("UICorner", SubmitBtn).CornerRadius = UDim.new(0, 8)
 table.insert(ThemeElements.Backgrounds, SubmitBtn)
 
--- Главный фрейм
 local MainFrame = Instance.new("Frame")
 MainFrame.Size = UDim2.new(0, 420, 0, 520)
 MainFrame.Position = UDim2.new(0.5, -210, 0.5, -260)
@@ -543,7 +576,6 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
--- Вкладки
 local TabBar = Instance.new("ScrollingFrame")
 TabBar.Size = UDim2.new(1, -20, 0, 36)
 TabBar.Position = UDim2.new(0, 10, 0, 48)
@@ -575,7 +607,7 @@ local function CreateTab(tabName)
     Page.Size = UDim2.new(1, -20, 1, -98)
     Page.Position = UDim2.new(0, 10, 0, 90)
     Page.BackgroundTransparency = 1
-    Page.CanvasSize = UDim2.new(0, 0, 0, 1050)
+    Page.CanvasSize = UDim2.new(0, 0, 0, 1100)
     Page.ScrollBarThickness = 3
     Page.ScrollBarImageColor3 = Settings.UIColor
     Page.Visible = false
@@ -878,18 +910,19 @@ local function CreateColorPresets(parent, name, settingKey)
     end
 end
 
--- Постройка элементов меню
+-- Постройка элементов UI
 local function BuildMenuUI()
-    -- Combat Page (С ДОБАВЛЕНИЕМ ВСПОМОГАТЕЛЬНЫХ ФУНКЦИЙ ВЗАМЕН SILENT AIM)
+    -- Combat Page
     local AimSub = CreateExpandableSection(CombatPage, "Camera Aimbot Master", "Aimbot")
     CreateToggle(AimSub, "Wall Check (Obstacle Detection)", "AimbotWallCheck")
     CreateSlider(AimSub, "Smoothness", "AimbotSmooth", 0, 10, 1)
     CreateSlider(AimSub, "FOV Radius", "AimbotFOV", 20, 500, 5)
     CreateSlider(AimSub, "Max Distance", "AimbotDistance", 50, 2500, 50)
 
-    -- Вспомогательные боевые модули
-    CreateToggle(CombatPage, "Auto Triggerbot (Auto Shoot on Crosshair)", "Triggerbot")
-    
+    -- Модернизированный Triggerbot
+    local TrigSub = CreateExpandableSection(CombatPage, "Advanced Raycast Triggerbot", "Triggerbot")
+    CreateSlider(TrigSub, "Triggerbot Delay (sec)", "TriggerbotDelay", 0.01, 0.3, 0.01)
+
     local HitboxSub = CreateExpandableSection(CombatPage, "Enemy Hitbox Expander Assist", "HitboxExpander")
     CreateSlider(HitboxSub, "Hitbox Size Expander", "HitboxSize", 2, 12, 1)
 
@@ -919,10 +952,31 @@ local function BuildMenuUI()
     end
     CreateToggle(MovementPage, "Infinite Jump", "InfJump")
 
-    -- Visual Page (С ДОБАВЛЕНИЕМ КАСТОМИЗАЦИИ ВЕЩЕЙ ПЕРСОНАЖА)
-    local CosmeticSub = CreateExpandableSection(VisualPage, "Local Character Accessories", "TransparentHat")
-    CreateToggle(CosmeticSub, "Transparent Asian Conical Hat", "TransparentHat")
+    -- Visual Page
+    local CosmeticSub = CreateExpandableSection(VisualPage, "Character Cosmetics & Spin", "TransparentHat")
+    CreateToggle(CosmeticSub, "Detailed Asian Conical Hat", "TransparentHat")
     CreateToggle(CosmeticSub, "Transparent Visual Wings", "TransparentWings")
+    
+    -- Выбор стиля крыльев
+    local WingBtn = Instance.new("TextButton")
+    WingBtn.Size = UDim2.new(1, 0, 0, 32)
+    WingBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 34)
+    WingBtn.Text = "Wing Type: " .. Settings.WingMode
+    WingBtn.TextColor3 = Color3.fromRGB(200, 200, 240)
+    WingBtn.Font = Enum.Font.GothamBold
+    WingBtn.TextSize = 10
+    WingBtn.Parent = CosmeticSub
+    Instance.new("UICorner", WingBtn).CornerRadius = UDim.new(0, 6)
+
+    WingBtn.MouseButton1Click:Connect(function()
+        Settings.WingMode = (Settings.WingMode == "Angel") and "Demon" or "Angel"
+        WingBtn.Text = "Wing Type: " .. Settings.WingMode
+        if LocalPlayer.Character then ApplyCharacterCosmetics(LocalPlayer.Character) end
+    end)
+
+    -- Локальный Spinbot
+    local SpinSub = CreateExpandableSection(VisualPage, "Local Spin Animation (Only You See)", "LocalSpin")
+    CreateSlider(SpinSub, "Spin Rotation Speed", "SpinSpeed", 2, 30, 2)
 
     local ESPSub = CreateExpandableSection(VisualPage, "Player ESP Master System", "ESP")
     CreateToggle(ESPSub, "Show PopkaHub User Status & Edition", "ESPUserTag")
@@ -943,6 +997,7 @@ local function BuildMenuUI()
     CreateColorPresets(ESPSub, "ESP Base Accent Color", "ESPColor")
 
     local VisualsSub = CreateExpandableSection(VisualPage, "Custom Visual Crosshair & FOV", "CustomCrosshair")
+    CreateToggle(VisualsSub, "Dynamic Rainbow FOV Circle", "RainbowFOV")
     CreateColorPresets(VisualsSub, "Crosshair Accent Color", "CrosshairColor")
 
     CreateSlider(VisualPage, "Camera Field of View", "CameraFOV", 50, 120, 1, function(val)
@@ -984,7 +1039,6 @@ local function BuildMenuUI()
     CreateColorPresets(SettingPage, "Aimbot FOV Circle Color", "FOVColor")
 end
 
--- Выбор PopkaHub Release
 ReleaseBtn.MouseButton1Click:Connect(function()
     IsPremium = false
     Settings.WalkSpeed = 16
@@ -995,13 +1049,11 @@ ReleaseBtn.MouseButton1Click:Connect(function()
     BuildMenuUI()
 end)
 
--- Выбор PopkaHub Premium
 PremiumBtn.MouseButton1Click:Connect(function()
     EditionFrame.Visible = false
     KeyFrame.Visible = true
 end)
 
--- Проверка ключа Premium
 SubmitBtn.MouseButton1Click:Connect(function()
     if KeyInput.Text == PremiumKey then
         IsPremium = true
@@ -1015,7 +1067,6 @@ SubmitBtn.MouseButton1Click:Connect(function()
     end
 end)
 
--- Вкладка Change Log
 local function AddChangelogItem(ver, date, items)
     local Frame = Instance.new("Frame")
     Frame.Size = UDim2.new(1, 0, 0, 30 + (#items * 18))
@@ -1049,14 +1100,15 @@ local function AddChangelogItem(ver, date, items)
     end
 end
 
-AddChangelogItem("2.1", "August 2026", {
-    "Completely removed Silent Aim module",
-    "Added Combat Triggerbot and Hitbox Expander auxiliary functions",
-    "Added character cosmetics: Transparent Asian Hat & Transparent Wings",
-    "Preserved all visual and survival modules unchanged"
+AddChangelogItem("2.2", "August 2026", {
+    "Enhanced Asian Hat with multi-layer brim and hanging ribbons",
+    "Added Angel and Demon wing modes to Visual cosmetics",
+    "Added client-side Spinbot (Local Spin)",
+    "Added Rainbow FOV option & improved Triggerbot raycasting",
+    "Fixed Auto-Heal scanning logic for active items and inventory"
 })
 
--- Система конфигов
+-- Конфиги
 local CfgNameInput = Instance.new("TextBox")
 CfgNameInput.Size = UDim2.new(1, 0, 0, 35)
 CfgNameInput.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
@@ -1190,7 +1242,7 @@ CreateCfgBtn.MouseButton1Click:Connect(function()
 end)
 RefreshConfigs()
 
--- FLY (Premium Only)
+-- FLY
 local flyBV, flyBG
 local flyCtrl = {f = 0, b = 0, l = 0, r = 0}
 
@@ -1251,14 +1303,12 @@ local function UpdateFly()
     end
 end
 
--- Быстрый промпт взаимодействия
 ProximityPromptService.PromptButtonHoldBegan:Connect(function(prompt)
     if Settings.FastPrompt then
         fireproximityprompt(prompt)
     end
 end)
 
--- Drawing API элементы
 local FOVCircle = Drawing.new("Circle")
 FOVCircle.Thickness = 1.5
 FOVCircle.NumSides = 60
@@ -1299,7 +1349,6 @@ local function GetVagrantWeapon(char)
     return "Bare Hands"
 end
 
--- Кэширование предметов и ресурсов
 local ItemCache = {}
 local ResourceCache = {}
 local NPCCache = {}
@@ -1453,8 +1502,11 @@ end
 
 local hue = 0
 local espHue = 0
+local fovHue = 0
+local spinAngle = 0
+local lastTriggerTick = 0
 
--- Основной цикл рендеринга
+-- RenderStepped Цикл
 RunService.RenderStepped:Connect(function()
     UpdateFly()
     
@@ -1474,9 +1526,24 @@ RunService.RenderStepped:Connect(function()
         Settings.ESPColor = Color3.fromHSV(espHue, 0.9, 1)
     end
 
+    if Settings.RainbowFOV then
+        fovHue = (fovHue + 0.008) % 1
+        Settings.FOVColor = Color3.fromHSV(fovHue, 0.9, 1)
+    end
+
     if LocalPlayer.Character then
         ApplyUserBadge(LocalPlayer.Character)
         ApplyCharacterCosmetics(LocalPlayer.Character)
+
+        -- Локальный Spinbot (только вы видите)
+        local localHRP = LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        if Settings.LocalSpin and localHRP then
+            spinAngle = (spinAngle + Settings.SpinSpeed) % 360
+            local rootJoint = localHRP:FindFirstChild("RootJoint")
+            if rootJoint then
+                rootJoint.C0 = CFrame.new(rootJoint.C0.Position) * CFrame.Angles(0, math.rad(spinAngle), 0)
+            end
+        end
     end
 
     local localChar = LocalPlayer.Character
@@ -1504,20 +1571,30 @@ RunService.RenderStepped:Connect(function()
         end
     end
 
-    -- Triggerbot Assist
-    if Settings.Triggerbot and Mouse.Target and localChar then
-        local targetChar = Mouse.Target:FindFirstAncestorOfClass("Model")
-        if targetChar and targetChar ~= localChar then
-            local targetPlr = Players:GetPlayerFromCharacter(targetChar)
-            local hum = targetChar:FindFirstChildOfClass("Humanoid")
-            if (targetPlr or hum) and hum and hum.Health > 0 then
-                local tool = localChar:FindFirstChildOfClass("Tool")
-                if tool then tool:Activate() end
+    -- УЛУЧШЕННЫЙ RAYCAST TRIGGERBOT
+    if Settings.Triggerbot and localChar and (tick() - lastTriggerTick >= Settings.TriggerbotDelay) then
+        local ray = Camera:ViewportPointToRay(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+        local raycastParams = RaycastParams.new()
+        raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+        raycastParams.FilterDescendantsInstances = {localChar, Camera}
+
+        local result = workspace:Raycast(ray.Origin, ray.Direction * Settings.AimbotDistance, raycastParams)
+        if result and result.Instance then
+            local hitModel = result.Instance:FindFirstAncestorOfClass("Model")
+            if hitModel and hitModel ~= localChar then
+                local hum = hitModel:FindFirstChildOfClass("Humanoid")
+                local hitPlr = Players:GetPlayerFromCharacter(hitModel)
+                if hum and hum.Health > 0 and (hitPlr or Settings.ESPNPC) then
+                    local tool = localChar:FindFirstChildOfClass("Tool")
+                    if tool then
+                        tool:Activate()
+                        lastTriggerTick = tick()
+                    end
+                end
             end
         end
     end
 
-    -- Радарная предупреждающая плашка
     if Settings.EnemyAlert and localHRP then
         local nearestEnemy = nil
         local minDist = 150
@@ -1544,7 +1621,6 @@ RunService.RenderStepped:Connect(function()
         AlertLabel.Visible = false
     end
 
-    -- Кастомный прицел
     if Settings.CustomCrosshair then
         local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
         CrosshairHorizontal.From = Vector2.new(center.X - 8, center.Y)
@@ -1561,7 +1637,6 @@ RunService.RenderStepped:Connect(function()
         CrosshairVertical.Visible = false
     end
 
-    -- Camera Aimbot
     if Settings.Aimbot then
         FOVCircle.Color = Settings.FOVColor
         FOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
@@ -1716,7 +1791,6 @@ RunService.RenderStepped:Connect(function()
     end
 end)
 
--- Infinite Jump
 UserInputService.JumpRequest:Connect(function()
     if Settings.InfJump and LocalPlayer.Character then
         local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -1724,7 +1798,6 @@ UserInputService.JumpRequest:Connect(function()
     end
 end)
 
--- Universal Working No Recoil & No Spread (Premium Only)
 task.spawn(function()
     while task.wait(0.05) do
         if IsPremium and Settings.NoRecoil and LocalPlayer.Character then
@@ -1750,7 +1823,6 @@ task.spawn(function()
     end
 end)
 
--- Vagrant Auto Swing Automation
 task.spawn(function()
     while task.wait(0.3) do
         if LocalPlayer.Character then
@@ -1765,30 +1837,47 @@ task.spawn(function()
     end
 end)
 
--- Vagrant Auto Heal Loop
+-- ИСПРАВЛЕННЫЙ АВТО-ХИЛ
 task.spawn(function()
-    while task.wait(1) do
+    while task.wait(0.4) do
         if Settings.AutoHeal and LocalPlayer.Character then
             local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health <= Settings.AutoHealThreshold then
-                local backpack = LocalPlayer:FindFirstChild("Backpack")
-                if backpack then
-                    for _, item in ipairs(backpack:GetChildren()) do
-                        local name = item.Name:lower()
-                        if item:IsA("Tool") and (name:find("medkit") or name:find("bandage") or name:find("heal") or name:find("syringe") or name:find("firstaid") or name:find("salve")) then
-                            hum:EquipTool(item)
-                            task.wait(0.2)
-                            item:Activate()
-                            break
+            if hum and hum.Health > 0 and hum.Health <= Settings.AutoHealThreshold then
+                local currentTool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                local isHealToolInHand = false
+
+                if currentTool then
+                    local n = currentTool.Name:lower()
+                    if n:find("medkit") or n:find("bandage") or n:find("heal") or n:find("syringe") or n:find("firstaid") or n:find("salve") or n:find("pill") then
+                        isHealToolInHand = true
+                    end
+                end
+
+                if not isHealToolInHand then
+                    local backpack = LocalPlayer:FindFirstChild("Backpack")
+                    if backpack then
+                        for _, item in ipairs(backpack:GetChildren()) do
+                            local n = item.Name:lower()
+                            if item:IsA("Tool") and (n:find("medkit") or n:find("bandage") or n:find("heal") or n:find("syringe") or n:find("firstaid") or n:find("salve") or n:find("pill")) then
+                                hum:EquipTool(item)
+                                currentTool = item
+                                isHealToolInHand = true
+                                task.wait(0.15)
+                                break
+                            end
                         end
                     end
+                end
+
+                if isHealToolInHand and currentTool and currentTool.Parent == LocalPlayer.Character then
+                    currentTool:Activate()
+                    task.wait(0.5)
                 end
             end
         end
     end
 end)
 
--- Vagrant Auto Eat & Drink Loop
 task.spawn(function()
     while task.wait(2) do
         if Settings.AutoEat and LocalPlayer.Character then
@@ -1811,7 +1900,6 @@ task.spawn(function()
     end
 end)
 
--- Auto Sprint Loop
 task.spawn(function()
     while task.wait(0.5) do
         if Settings.AutoSprint and LocalPlayer.Character then
