@@ -1,5 +1,5 @@
 -- [[ POPKAHUB - VAGRANT SURVIVAL ULTIMATE EDITION ]] --
--- [VERSION 1.9 - AIM FIXES & SURVIVAL UTILITIES] LocalScript
+-- [VERSION 2.0 - SILENT AIM FIX & AUXILIARY MODULES] LocalScript
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -16,7 +16,7 @@ local Mouse = LocalPlayer:GetMouse()
 local IsPremium = false
 local PremiumKey = "PopkaHubPrem"
 
--- Базовые настройки
+-- Расширенные настройки
 local Settings = {
     Aimbot = false,
     AimbotFOV = 150,
@@ -40,7 +40,10 @@ local Settings = {
     RainbowESP = false,
     AutoLoot = false,
     AutoEat = false,
+    AutoHeal = false,
+    AutoHealThreshold = 50,
     AutoSwing = false,
+    AutoSprint = false,
     EnemyAlert = true,
     AntiAFK = true,
     FastPrompt = false,
@@ -92,7 +95,7 @@ LocalPlayer.Idled:Connect(function()
     end
 end)
 
--- Wall Check
+-- Проверка препятствий (Wall Check)
 local function IsVisible(targetPart)
     if not Settings.AimbotWallCheck then return true end
     local origin = Camera.CFrame.Position
@@ -109,7 +112,7 @@ local function IsVisible(targetPart)
     return result.Instance:IsDescendantOf(targetPart.Parent)
 end
 
--- Поиск цели (Исправлен учет AimbotDistance)
+-- Безопасный поиск ближайшей цели
 local function GetClosestTarget(maxFovLimit)
     local closestPart = nil
     local maxFOV = maxFovLimit or Settings.AimbotFOV
@@ -123,7 +126,6 @@ local function GetClosestTarget(maxFovLimit)
                 local trgHum = plr.Character:FindFirstChildOfClass("Humanoid")
                 if head and trgHum and trgHum.Health > 0 then
                     local worldDist = (localHRP.Position - head.Position).Magnitude
-                    -- ИСПРАВЛЕНИЕ: Точный учет AimbotDistance
                     if worldDist <= Settings.AimbotDistance then
                         local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
                         if onScreen then
@@ -141,22 +143,25 @@ local function GetClosestTarget(maxFovLimit)
     return closestPart
 end
 
--- ИСПРАВЛЕНИЕ SILENT AIM: безопасный перехват Mouse.Hit/Target и Raycast
-local gmt = getrawmetatable and getrawmetatable(game)
-if gmt and setreadonly then
+-- ИСПРАВЛЕНИЕ SILENT AIM: Защита от рекурсивного вызова и вылетов engine
+local rawmetatable = getrawmetatable or debug.getmetatable
+if rawmetatable and setreadonly then
+    local gmt = rawmetatable(game)
     setreadonly(gmt, false)
     local oldIndex = gmt.__index
     local oldNamecall = gmt.__namecall
 
     gmt.__index = newcclosure(function(self, idx)
-        if IsPremium and Settings.SilentAim and not checkcaller() then
-            if self == Mouse and (idx == "Hit" or idx == "Target") then
-                local targetHead = GetClosestTarget(Settings.SilentAimFOV)
-                if targetHead then
-                    if idx == "Hit" then
-                        return targetHead.CFrame
-                    elseif idx == "Target" then
-                        return targetHead
+        if not checkcaller() and IsPremium and Settings.SilentAim then
+            if typeof(self) == "Instance" and self:IsA("Mouse") then
+                if idx == "Hit" or idx == "Target" then
+                    local targetHead = GetClosestTarget(Settings.SilentAimFOV)
+                    if targetHead and targetHead.Parent then
+                        if idx == "Hit" then
+                            return targetHead.CFrame
+                        elseif idx == "Target" then
+                            return targetHead
+                        end
                     end
                 end
             end
@@ -165,17 +170,19 @@ if gmt and setreadonly then
     end)
 
     gmt.__namecall = newcclosure(function(self, ...)
-        local method = getnamecallmethod()
-        local args = {...}
-
-        if IsPremium and Settings.SilentAim and not checkcaller() then
-            if method == "Raycast" and args[1] and args[2] then
-                local targetHead = GetClosestTarget(Settings.SilentAimFOV)
-                if targetHead then
-                    local dir = (targetHead.Position - args[1])
-                    if dir.Magnitude > 0.001 then
-                        args[2] = dir.Unit * 1000
-                        return oldNamecall(self, unpack(args))
+        local method = getnamecallmethod and getnamecallmethod()
+        if not checkcaller() and IsPremium and Settings.SilentAim then
+            if method == "Raycast" and self == workspace then
+                local args = {...}
+                local origin = args[1]
+                if typeof(origin) == "Vector3" then
+                    local targetHead = GetClosestTarget(Settings.SilentAimFOV)
+                    if targetHead and targetHead.Parent then
+                        local dir = (targetHead.Position - origin)
+                        if dir.Magnitude > 0.001 then
+                            args[2] = dir.Unit * 1000
+                            return oldNamecall(self, unpack(args))
+                        end
                     end
                 end
             end
@@ -185,7 +192,7 @@ if gmt and setreadonly then
     setreadonly(gmt, true)
 end
 
--- Вырез визуалов
+-- Очистка визуальных эффектов
 local function PurgeEffects()
     pcall(function()
         if workspace:FindFirstChildOfClass("Terrain") then
@@ -273,13 +280,13 @@ local function ApplyUserBadge(char)
     end
 end
 
--- GUI Init
+-- Инициализация GUI
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "PopkaHubGui_V9"
+ScreenGui.Name = "PopkaHubGui_V20"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
--- Warning Label for Proximity Alert
+-- Предупреждающая плашка радара
 local AlertLabel = Instance.new("TextLabel")
 AlertLabel.Size = UDim2.new(0, 350, 0, 30)
 AlertLabel.Position = UDim2.new(0.5, -175, 0.15, 0)
@@ -309,7 +316,7 @@ IconUIStroke.Thickness = 1.5
 IconUIStroke.Parent = ToggleButton
 table.insert(ThemeElements.Strokes, IconUIStroke)
 
--- Окно выбора версии
+-- Выбор версии
 local EditionFrame = Instance.new("Frame")
 EditionFrame.Size = UDim2.new(0, 320, 0, 180)
 EditionFrame.Position = UDim2.new(0.5, -160, 0.5, -90)
@@ -359,7 +366,7 @@ PremiumBtn.Parent = EditionFrame
 Instance.new("UICorner", PremiumBtn).CornerRadius = UDim.new(0, 8)
 table.insert(ThemeElements.Backgrounds, PremiumBtn)
 
--- Окно Авторизации Premium
+-- Окно ввода ключа
 local KeyFrame = Instance.new("Frame")
 KeyFrame.Size = UDim2.new(0, 300, 0, 160)
 KeyFrame.Position = UDim2.new(0.5, -150, 0.5, -80)
@@ -411,10 +418,10 @@ SubmitBtn.Parent = KeyFrame
 Instance.new("UICorner", SubmitBtn).CornerRadius = UDim.new(0, 8)
 table.insert(ThemeElements.Backgrounds, SubmitBtn)
 
--- Главное окно
+-- Главный фрейм с обновленным дизайном
 local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 380, 0, 500)
-MainFrame.Position = UDim2.new(0.5, -190, 0.5, -250)
+MainFrame.Size = UDim2.new(0, 420, 0, 520)
+MainFrame.Position = UDim2.new(0.5, -210, 0.5, -260)
 MainFrame.BackgroundColor3 = Color3.fromRGB(13, 13, 18)
 MainFrame.Visible = false
 MainFrame.BorderSizePixel = 0
@@ -426,34 +433,34 @@ MainFrame.Parent = ScreenGui
 local MainBackgroundImg = Instance.new("ImageLabel")
 MainBackgroundImg.Size = UDim2.new(1, 0, 1, 0)
 MainBackgroundImg.Image = "rbxassetid://6034287525"
-MainBackgroundImg.ImageTransparency = 0.88
+MainBackgroundImg.ImageTransparency = 0.92
 MainBackgroundImg.BackgroundTransparency = 1
 MainBackgroundImg.ScaleType = Enum.ScaleType.Crop
 MainBackgroundImg.Parent = MainFrame
 
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 14)
 
 local MainStroke = Instance.new("UIStroke")
-MainStroke.Color = Color3.fromRGB(35, 35, 50)
+MainStroke.Color = Color3.fromRGB(40, 40, 60)
 MainStroke.Thickness = 1.5
 MainStroke.Parent = MainFrame
 
 local TopBar = Instance.new("Frame")
-TopBar.Size = UDim2.new(1, 0, 0, 42)
+TopBar.Size = UDim2.new(1, 0, 0, 44)
 TopBar.BackgroundColor3 = Color3.fromRGB(18, 18, 26)
 TopBar.Parent = MainFrame
-Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 12)
+Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 14)
 
 local TitleIcon = Instance.new("ImageLabel")
 TitleIcon.Size = UDim2.new(0, 26, 0, 26)
-TitleIcon.Position = UDim2.new(0, 10, 0, 8)
+TitleIcon.Position = UDim2.new(0, 10, 0, 9)
 TitleIcon.Image = "rbxassetid://6034287525"
 TitleIcon.BackgroundTransparency = 1
 TitleIcon.Parent = TopBar
 
 local Title = Instance.new("TextLabel")
-Title.Size = UDim2.new(0, 220, 1, 0)
-Title.Position = UDim2.new(0, 45, 0, 0)
+Title.Size = UDim2.new(0, 250, 1, 0)
+Title.Position = UDim2.new(0, 42, 0, 0)
 Title.Text = "POPKAHUB  ✦  RELEASE"
 Title.TextColor3 = Settings.UIColor
 Title.BackgroundTransparency = 1
@@ -463,15 +470,18 @@ Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = TopBar
 table.insert(ThemeElements.Texts, Title)
 
-local VersionLabel = Instance.new("TextLabel")
-VersionLabel.Size = UDim2.new(0, 50, 1, 0)
-VersionLabel.Position = UDim2.new(1, -60, 0, 0)
-VersionLabel.Text = "[1.9]"
-VersionLabel.TextColor3 = Color3.fromRGB(100, 100, 120)
-VersionLabel.BackgroundTransparency = 1
-VersionLabel.TextSize = 11
-VersionLabel.Font = Enum.Font.GothamBold
-VersionLabel.Parent = TopBar
+-- Индикатор активного статуса
+local StatusBadge = Instance.new("TextLabel")
+StatusBadge.Size = UDim2.new(0, 60, 0, 20)
+StatusBadge.Position = UDim2.new(1, -70, 0.5, -10)
+StatusBadge.BackgroundColor3 = Color3.fromRGB(25, 30, 40)
+StatusBadge.Text = "ACTIVE"
+StatusBadge.TextColor3 = Settings.UIColor
+StatusBadge.Font = Enum.Font.GothamBold
+StatusBadge.TextSize = 9
+StatusBadge.Parent = TopBar
+Instance.new("UICorner", StatusBadge).CornerRadius = UDim.new(0, 6)
+table.insert(ThemeElements.Texts, StatusBadge)
 
 local function ToggleMenu()
     if EditionFrame.Visible == false and KeyFrame.Visible == false then
@@ -487,16 +497,18 @@ UserInputService.InputBegan:Connect(function(input, gp)
     end
 end)
 
--- Вкладки
-local TabBar = Instance.new("Frame")
-TabBar.Size = UDim2.new(1, -20, 0, 32)
+-- Вкладки со скроллом под добавленные категории
+local TabBar = Instance.new("ScrollingFrame")
+TabBar.Size = UDim2.new(1, -20, 0, 36)
 TabBar.Position = UDim2.new(0, 10, 0, 48)
 TabBar.BackgroundTransparency = 1
+TabBar.CanvasSize = UDim2.new(0, 520, 0, 0)
+TabBar.ScrollBarThickness = 0
 TabBar.Parent = MainFrame
 
 local TabList = Instance.new("UIListLayout")
 TabList.FillDirection = Enum.FillDirection.Horizontal
-TabList.Padding = UDim.new(0, 3)
+TabList.Padding = UDim.new(0, 4)
 TabList.Parent = TabBar
 
 local Pages = {}
@@ -504,20 +516,20 @@ local TabButtons = {}
 
 local function CreateTab(tabName)
     local TabBtn = Instance.new("TextButton")
-    TabBtn.Size = UDim2.new(0.158, 0, 1, 0)
+    TabBtn.Size = UDim2.new(0, 70, 1, 0)
     TabBtn.BackgroundColor3 = Color3.fromRGB(22, 22, 30)
     TabBtn.Text = tabName
     TabBtn.TextColor3 = Color3.fromRGB(150, 150, 170)
     TabBtn.Font = Enum.Font.GothamBold
-    TabBtn.TextSize = 9
+    TabBtn.TextSize = 10
     TabBtn.Parent = TabBar
     Instance.new("UICorner", TabBtn).CornerRadius = UDim.new(0, 8)
 
     local Page = Instance.new("ScrollingFrame")
-    Page.Size = UDim2.new(1, -20, 1, -92)
-    Page.Position = UDim2.new(0, 10, 0, 86)
+    Page.Size = UDim2.new(1, -20, 1, -98)
+    Page.Position = UDim2.new(0, 10, 0, 90)
     Page.BackgroundTransparency = 1
-    Page.CanvasSize = UDim2.new(0, 0, 0, 950)
+    Page.CanvasSize = UDim2.new(0, 0, 0, 1050)
     Page.ScrollBarThickness = 3
     Page.ScrollBarImageColor3 = Settings.UIColor
     Page.Visible = false
@@ -548,7 +560,9 @@ local function CreateTab(tabName)
     return Page
 end
 
+-- Вкладка AUXILIARY добавлена в меню
 local CombatPage = CreateTab("Combat")
+local AuxiliaryPage = CreateTab("Auxiliary")
 local MovementPage = CreateTab("Movement")
 local VisualPage = CreateTab("Visual")
 local ConfigPage = CreateTab("Config")
@@ -819,7 +833,7 @@ local function CreateColorPresets(parent, name, settingKey)
     end
 end
 
--- Постройка UI элементов
+-- Постройка элементов меню
 local function BuildMenuUI()
     -- Combat Page
     local AimSub = CreateExpandableSection(CombatPage, "Camera Aimbot Master", "Aimbot")
@@ -834,6 +848,16 @@ local function BuildMenuUI()
         CreateSlider(SilentSub, "Silent Aim FOV", "SilentAimFOV", 50, 500, 10)
         CreateToggle(CombatPage, "Universal No Recoil & No Spread", "NoRecoil")
     end
+
+    -- Auxiliary Page (НОВАЯ ВКЛАДКА ВСЕХ ВСПОМОГАТЕЛЬНЫХ И АВТОМАТИЧЕСКИХ ФУНКЦИЙ)
+    local HealSub = CreateExpandableSection(AuxiliaryPage, "Vagrant Auto Healing System", "AutoHeal")
+    CreateSlider(HealSub, "Auto Heal HP Threshold", "AutoHealThreshold", 10, 90, 5)
+    CreateToggle(AuxiliaryPage, "Auto Eat Food & Consumables", "AutoEat")
+    CreateToggle(AuxiliaryPage, "Auto Swing Mine / Chop Tool", "AutoSwing")
+    CreateToggle(AuxiliaryPage, "Auto Pick Loot in Area", "AutoLoot")
+    CreateToggle(AuxiliaryPage, "Fast Instant Proximity Interaction", "FastPrompt")
+    CreateToggle(AuxiliaryPage, "Auto Sprint & Stamina Keeper", "AutoSprint")
+    CreateToggle(AuxiliaryPage, "Proximity Enemy Warning Alert", "EnemyAlert")
 
     -- Movement Page
     if IsPremium then
@@ -858,15 +882,9 @@ local function BuildMenuUI()
     CreateToggle(ESPSub, "Bottom Snapline Tracers", "ESPTracerLines")
     CreateToggle(ESPSub, "Chroma Rainbow ESP Colors", "RainbowESP")
 
-    -- Vagrant Survival Automation & Utilities
-    local VagrantSub = CreateExpandableSection(VisualPage, "Vagrant Survival Automation & ESP", "ESPItem")
+    local VagrantSub = CreateExpandableSection(VisualPage, "Vagrant Objects & World ESP", "ESPItem")
     CreateToggle(VagrantSub, "Vagrant Wild Animals & Mutants ESP", "ESPNPC")
     CreateToggle(VagrantSub, "Vagrant Ores & Resource ESP", "ESPResource")
-    CreateToggle(VagrantSub, "Vagrant Auto Pickup Loot (Radius)", "AutoLoot")
-    CreateToggle(VagrantSub, "Vagrant Auto Eat & Drink (Low HP/Stats)", "AutoEat")
-    CreateToggle(VagrantSub, "Vagrant Auto Swing Mine / Chop", "AutoSwing")
-    CreateToggle(VagrantSub, "Vagrant Enemy Proximity Alert (150m)", "EnemyAlert")
-    CreateToggle(VagrantSub, "Vagrant Fast Instant Prompt (No Hold)", "FastPrompt")
 
     local maxEspDist = IsPremium and 5000 or 800
     CreateSlider(ESPSub, "Render Distance", "ESPDistance", 100, maxEspDist, 50)
@@ -980,12 +998,12 @@ local function AddChangelogItem(ver, date, items)
     end
 end
 
-AddChangelogItem("1.9", "August 2026", {
-    "Fixed Aim Distance checking in GetClosestTarget",
-    "Fixed Camera Float Up / Crash bug caused by Silent Aim",
-    "Added Vagrant Auto Swing / Mine / Chop tool automation",
-    "Added Vagrant Enemy Proximity Radar Alert",
-    "Added Anti-AFK disconnect protection"
+AddChangelogItem("2.0", "August 2026", {
+    "Fixed Silent Aim engine crash and metatable C-stack loop",
+    "Added dedicated Auxiliary tab for all survival scripts",
+    "Added Auto Heal function with configurable HP threshold",
+    "Added Auto Sprint and enhanced Auto Eat/Drink loops",
+    "Improved main interface layout and tab scroll system"
 })
 
 -- Система конфигов
@@ -1183,14 +1201,14 @@ local function UpdateFly()
     end
 end
 
--- Fast Interaction Hook
+-- Быстрый промпт взаимодействия
 ProximityPromptService.PromptButtonHoldBegan:Connect(function(prompt)
     if Settings.FastPrompt then
         fireproximityprompt(prompt)
     end
 end)
 
--- Drawing API Elements
+-- Drawing API элементы
 local FOVCircle = Drawing.new("Circle")
 FOVCircle.Thickness = 1.5
 FOVCircle.NumSides = 60
@@ -1237,7 +1255,7 @@ local function GetVagrantWeapon(char)
     return "Bare Hands"
 end
 
--- Vagrant Resource & Loot ESP
+-- Кэширование предметов и ресурсов
 local ItemCache = {}
 local ResourceCache = {}
 local NPCCache = {}
@@ -1392,7 +1410,7 @@ end
 local hue = 0
 local espHue = 0
 
--- Main Loop
+-- Основной цикл рендеринга
 RunService.RenderStepped:Connect(function()
     UpdateFly()
     
@@ -1423,7 +1441,7 @@ RunService.RenderStepped:Connect(function()
     UpdateVagrantResourceESP(localHRP)
     UpdateVagrantNPCESP(localHRP)
 
-    -- Radar Warning Alert for Players nearby
+    -- Радарная предупреждающая плашка
     if Settings.EnemyAlert and localHRP then
         local nearestEnemy = nil
         local minDist = 150
@@ -1450,7 +1468,7 @@ RunService.RenderStepped:Connect(function()
         AlertLabel.Visible = false
     end
 
-    -- Custom Crosshair
+    -- Кастомный прицел
     if Settings.CustomCrosshair then
         local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
         CrosshairHorizontal.From = Vector2.new(center.X - 8, center.Y)
@@ -1488,7 +1506,7 @@ RunService.RenderStepped:Connect(function()
         FOVCircle.Visible = false
     end
 
-    -- Silent Aim FOV Indicator (Premium Only)
+    -- Silent Aim FOV
     if IsPremium and Settings.SilentAim then
         SilentFOVCircle.Color = Color3.fromRGB(255, 0, 100)
         SilentFOVCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
@@ -1666,17 +1684,14 @@ task.spawn(function()
     end
 end)
 
--- Vagrant Auto Eat & Auto Swing Automation
+-- Vagrant Auto Swing Automation
 task.spawn(function()
     while task.wait(0.3) do
         if LocalPlayer.Character then
-            local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
             local tool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
-            
-            -- Auto Swing при зажатом инструменте рядом с ресурсами
             if Settings.AutoSwing and tool then
                 local toolName = tool.Name:lower()
-                if toolName:find("pick") or toolName:find("axe") or toolName:find("rock") or toolName:find("hammer") or toolName:find("knife") then
+                if toolName:find("pick") or toolName:find("axe") or toolName:find("rock") or toolName:find("hammer") or toolName:find("knife") or toolName:find("spear") then
                     tool:Activate()
                 end
             end
@@ -1684,16 +1699,17 @@ task.spawn(function()
     end
 end)
 
+-- Vagrant Auto Heal Loop (ДОБАВЛЕННЫЙ МОДУЛЬ АВТО-ХИЛА)
 task.spawn(function()
-    while task.wait(2) do
-        if Settings.AutoEat and LocalPlayer.Character then
+    while task.wait(1) do
+        if Settings.AutoHeal and LocalPlayer.Character then
             local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-            if hum and hum.Health < 75 then
+            if hum and hum.Health <= Settings.AutoHealThreshold then
                 local backpack = LocalPlayer:FindFirstChild("Backpack")
                 if backpack then
                     for _, item in ipairs(backpack:GetChildren()) do
                         local name = item.Name:lower()
-                        if item:IsA("Tool") and (name:find("apple") or name:find("water") or name:find("meat") or name:find("canned") or name:find("food") or name:find("drink") or name:find("bandage") or name:find("med")) then
+                        if item:IsA("Tool") and (name:find("medkit") or name:find("bandage") or name:find("heal") or name:find("syringe") or name:find("firstaid") or name:find("salve")) then
                             hum:EquipTool(item)
                             task.wait(0.2)
                             item:Activate()
@@ -1701,6 +1717,41 @@ task.spawn(function()
                         end
                     end
                 end
+            end
+        end
+    end
+end)
+
+-- Vagrant Auto Eat & Drink Loop
+task.spawn(function()
+    while task.wait(2) do
+        if Settings.AutoEat and LocalPlayer.Character then
+            local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health < 80 then
+                local backpack = LocalPlayer:FindFirstChild("Backpack")
+                if backpack then
+                    for _, item in ipairs(backpack:GetChildren()) do
+                        local name = item.Name:lower()
+                        if item:IsA("Tool") and (name:find("apple") or name:find("water") or name:find("meat") or name:find("canned") or name:find("food") or name:find("drink")) then
+                            hum:EquipTool(item)
+                            task.wait(0.2)
+                            item:Activate()
+                            break
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- Auto Sprint Loop
+task.spawn(function()
+    while task.wait(0.5) do
+        if Settings.AutoSprint and LocalPlayer.Character then
+            local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+            if hum and hum.MoveDirection.Magnitude > 0 then
+                hum.WalkSpeed = math.max(hum.WalkSpeed, 22)
             end
         end
     end
