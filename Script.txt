@@ -1,5 +1,5 @@
--- [[ POPKAHUB V3.0 - NOIRE EDITION | VAGRANT SURVIVAL ]] --
--- [NOIRE UI, HUD WATERMARK TOGGLE, BYPASS FLY/SPEED 45+, HRP SILENT & NO SPREAD]
+-- [[ POPKAHUB V3.1 - NUAR EDITION | VAGRANT SURVIVAL ]] --
+-- [NUAR UI, ANTI-DROP FLY, CAMERA RECOIL LOCK, DRAGGABLE & LOCKABLE MOBILE BINDS]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -10,7 +10,6 @@ local TweenService = game:GetService("TweenService")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local VirtualUser = game:GetService("VirtualUser")
 local Stats = game:GetService("Stats")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LocalPlayer = Players.LocalPlayer
 local Camera = workspace.CurrentCamera
@@ -18,8 +17,6 @@ local Camera = workspace.CurrentCamera
 local Settings = {
     -- Combat
     Aimbot = false,
-    SilentAim = false,
-    SilentHitboxSize = 8,
     AimbotFOV = 150,
     ShowFOV = true,
     AimbotDistance = 500,
@@ -30,7 +27,7 @@ local Settings = {
     TriggerbotDelay = 0.05,
     NoRecoil = false,
 
-    -- HvH / Rage
+    -- Rage
     Ragebot = false,
     AntiAim = false,
     SpinSpeed = 30,
@@ -58,9 +55,9 @@ local Settings = {
     NoEffects = false,
     CustomCrosshair = false,
 
-    -- Movement (Bypass)
+    -- Movement (Anti-Drop Bypass)
     Fly = false,
-    FlySpeed = 42,
+    FlySpeed = 40,
     Noclip = false,
     SpeedHack = false,
     CustomSpeed = 45,
@@ -77,12 +74,27 @@ local Settings = {
     AntiAFK = true,
     FastPrompt = false,
 
-    -- Noire Theme Colors
-    AccentColor = Color3.fromRGB(230, 46, 77),
-    ESPColor = Color3.fromRGB(230, 46, 77),
-    FOVColor = Color3.fromRGB(230, 46, 77),
+    -- Binds System
+    EditBindsMode = false,
+
+    -- Nuar Theme Colors (Cyan / Electric Blue)
+    AccentColor = Color3.fromRGB(0, 210, 255),
+    ESPColor = Color3.fromRGB(0, 210, 255),
+    FOVColor = Color3.fromRGB(0, 210, 255),
     CrosshairColor = Color3.fromRGB(255, 255, 255),
     RainbowUI = false
+}
+
+-- Настройки биндов (экранная кнопка + клавиша ПК + координаты)
+local BindConfigs = {
+    Fly = {Label = "FLY", Enabled = false, Key = "F", X = 0.85, Y = 0.35},
+    SpeedHack = {Label = "SPEED", Enabled = false, Key = "V", X = 0.85, Y = 0.43},
+    Aimbot = {Label = "AIM", Enabled = false, Key = "Q", X = 0.85, Y = 0.51},
+    ESP = {Label = "ESP", Enabled = false, Key = "E", X = 0.85, Y = 0.59},
+    Noclip = {Label = "NOCLIP", Enabled = false, Key = "N", X = 0.75, Y = 0.35},
+    Triggerbot = {Label = "TRIG", Enabled = false, Key = "T", X = 0.75, Y = 0.43},
+    Ragebot = {Label = "RAGE", Enabled = false, Key = "R", X = 0.75, Y = 0.51},
+    AutoHeal = {Label = "HEAL", Enabled = false, Key = "H", X = 0.75, Y = 0.59}
 }
 
 local ConfigFolder = "PopkaHubConfigs"
@@ -91,6 +103,7 @@ if isfolder and not isfolder(ConfigFolder) then
 end
 
 local ThemeElements = {Backgrounds = {}, Texts = {}, Strokes = {}, Scrolls = {}, Switches = {}}
+local UIRefreshCallbacks = {}
 local DefaultLighting = {
     Ambient = Lighting.Ambient,
     OutdoorAmbient = Lighting.OutdoorAmbient,
@@ -130,7 +143,6 @@ end
 -- Поиск ближайшей цели
 local function GetClosestTarget(maxFovLimit)
     local closestPart = nil
-    local closestChar = nil
     local maxFOV = maxFovLimit or Settings.AimbotFOV
     local viewport = Camera.ViewportSize
     local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
@@ -149,7 +161,6 @@ local function GetClosestTarget(maxFovLimit)
                             local fovDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
                             if fovDist <= maxFOV and IsVisible(head) then
                                 closestPart = head
-                                closestChar = plr.Character
                                 maxFOV = fovDist
                             end
                         end
@@ -158,69 +169,8 @@ local function GetClosestTarget(maxFovLimit)
             end
         end
     end
-    return closestPart, closestChar
+    return closestPart
 end
-
--- РАБОЧИЙ SILENT AIM (HumanoidRootPart Expander + Projectile Magnet)
-local OriginalHRPs = {}
-local function UpdateSilentAim()
-    local _, targetChar = nil, nil
-    if Settings.SilentAim then
-        _, targetChar = GetClosestTarget(Settings.AimbotFOV)
-    end
-
-    for _, plr in ipairs(Players:GetPlayers()) do
-        if plr ~= LocalPlayer and plr.Character then
-            local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
-            local hum = plr.Character:FindFirstChildOfClass("Humanoid")
-            if hrp and hrp:IsA("BasePart") then
-                if not OriginalHRPs[hrp] then
-                    OriginalHRPs[hrp] = {
-                        Size = hrp.Size,
-                        Transparency = hrp.Transparency,
-                        CanCollide = hrp.CanCollide,
-                        Material = hrp.Material
-                    }
-                end
-
-                if Settings.SilentAim and targetChar == plr.Character and hum and hum.Health > 0 then
-                    local sz = Settings.SilentHitboxSize
-                    hrp.Size = Vector3.new(sz, sz, sz)
-                    hrp.Transparency = 0.85
-                    hrp.Material = Enum.Material.ForceField
-                    hrp.CanCollide = false
-                elseif OriginalHRPs[hrp] then
-                    hrp.Size = OriginalHRPs[hrp].Size
-                    hrp.Transparency = OriginalHRPs[hrp].Transparency
-                    hrp.Material = OriginalHRPs[hrp].Material
-                    hrp.CanCollide = OriginalHRPs[hrp].CanCollide
-                end
-            end
-        end
-    end
-end
-
--- Магнит снарядов (стрелы/пули/копья) к цели в FOV
-workspace.ChildAdded:Connect(function(child)
-    if not Settings.SilentAim then return end
-    task.defer(function()
-        local name = child.Name:lower()
-        if name:find("arrow") or name:find("bullet") or name:find("projectile") or name:find("bolt") or name:find("spear") or name:find("shot") then
-            local target = GetClosestTarget(Settings.AimbotFOV)
-            if target then
-                local part = child:IsA("BasePart") and child or child:FindFirstChildWhichIsA("BasePart")
-                if part then
-                    local speed = math.max(part.AssemblyLinearVelocity.Magnitude, 300)
-                    local dir = (target.Position - part.Position).Unit
-                    part.CFrame = CFrame.new(part.Position, target.Position)
-                    part.AssemblyLinearVelocity = dir * speed
-                    local bv = part:FindFirstChildOfClass("BodyVelocity")
-                    if bv then bv.Velocity = dir * speed end
-                end
-            end
-        end
-    end)
-end)
 
 -- Очистка эффектов и погоды
 local function PurgeEffects()
@@ -267,7 +217,7 @@ local function PurgeEffects()
     for _, v in ipairs(Lighting:GetDescendants()) do HandleEffect(v) end
 end
 
--- Значок PopkaHub
+-- Значок Nuar // PopkaHub
 local function ApplyUserBadge(char)
     if not char then return end
     local head = char:FindFirstChild("Head")
@@ -294,7 +244,7 @@ local function ApplyUserBadge(char)
         end
         local bLabel = badge:FindFirstChild("BadgeText")
         if bLabel then
-            bLabel.Text = "NOIRE // PopkaHub"
+            bLabel.Text = "NUAR // PopkaHub"
             bLabel.TextColor3 = Settings.AccentColor
         end
     end
@@ -399,9 +349,9 @@ for _, oldGui in ipairs(PlayerGui:GetChildren()) do
     if oldGui.Name:find("PopkaHubGui") then oldGui:Destroy() end
 end
 
--- GUI SETUP (NOIRE STANDOFF 2 STYLE)
+-- GUI SETUP (NUAR STANDOFF 2 STYLE)
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "PopkaHubGui_NoireV3"
+ScreenGui.Name = "PopkaHubGui_NuarV31"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
@@ -443,17 +393,17 @@ CrosshairV.BackgroundColor3 = Settings.CrosshairColor
 CrosshairV.Visible = false
 CrosshairV.Parent = ScreenGui
 
--- ВЕРХНЯЯ ПЛАШКА HUD (FPS | PING | TIME) -> ОТКРЫВАЕТ МЕНЮ ПО НАЖАТИЮ
+-- ВЕРХНЯЯ ПЛАШКА HUD (NUAR | FPS | PING | TIME) -> ОТКРЫВАЕТ МЕНЮ ПО НАЖАТИЮ
 local WatermarkBtn = Instance.new("TextButton")
-WatermarkBtn.Name = "NoireWatermark"
+WatermarkBtn.Name = "NuarWatermark"
 WatermarkBtn.AnchorPoint = Vector2.new(0.5, 0)
 WatermarkBtn.Position = UDim2.new(0.5, 0, 0, 10)
-WatermarkBtn.Size = UDim2.new(0, 310, 0, 30)
-WatermarkBtn.BackgroundColor3 = Color3.fromRGB(12, 12, 16)
-WatermarkBtn.BackgroundTransparency = 0.12
+WatermarkBtn.Size = UDim2.new(0, 315, 0, 30)
+WatermarkBtn.BackgroundColor3 = Color3.fromRGB(11, 14, 23)
+WatermarkBtn.BackgroundTransparency = 0.1
 WatermarkBtn.AutoButtonColor = false
 WatermarkBtn.Text = ""
-WatermarkBtn.ZIndex = 20
+WatermarkBtn.ZIndex = 25
 WatermarkBtn.Parent = ScreenGui
 Instance.new("UICorner", WatermarkBtn).CornerRadius = UDim.new(0, 8)
 
@@ -476,8 +426,8 @@ local WmText = Instance.new("TextLabel")
 WmText.Size = UDim2.new(1, -16, 1, 0)
 WmText.Position = UDim2.new(0, 14, 0, 0)
 WmText.BackgroundTransparency = 1
-WmText.Text = "NOIRE // POPKAHUB  |  60 FPS  |  50ms  |  12:00:00"
-WmText.TextColor3 = Color3.fromRGB(235, 235, 245)
+WmText.Text = "NUAR // POPKAHUB  |  60 FPS  |  50ms  |  12:00:00"
+WmText.TextColor3 = Color3.fromRGB(235, 242, 255)
 WmText.Font = Enum.Font.GothamBold
 WmText.TextSize = 10
 WmText.TextXAlignment = Enum.TextXAlignment.Left
@@ -488,7 +438,7 @@ local AlertLabel = Instance.new("TextLabel")
 AlertLabel.AnchorPoint = Vector2.new(0.5, 0)
 AlertLabel.Size = UDim2.new(0, 290, 0, 24)
 AlertLabel.Position = UDim2.new(0.5, 0, 0, 46)
-AlertLabel.BackgroundColor3 = Color3.fromRGB(180, 25, 45)
+AlertLabel.BackgroundColor3 = Color3.fromRGB(200, 35, 55)
 AlertLabel.BackgroundTransparency = 0.2
 AlertLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 AlertLabel.Font = Enum.Font.GothamBold
@@ -500,15 +450,15 @@ Instance.new("UICorner", AlertLabel).CornerRadius = UDim.new(0, 6)
 -- Мобильные кнопки Fly UP/DOWN
 local MobileFlyFrame = Instance.new("Frame")
 MobileFlyFrame.Size = UDim2.new(0, 58, 0, 126)
-MobileFlyFrame.Position = UDim2.new(1, -76, 0.52, 0)
+MobileFlyFrame.Position = UDim2.new(1, -76, 0.55, 0)
 MobileFlyFrame.BackgroundTransparency = 1
 MobileFlyFrame.Visible = false
 MobileFlyFrame.Parent = ScreenGui
 
 local FlyUpBtn = Instance.new("TextButton")
 FlyUpBtn.Size = UDim2.new(1, 0, 0, 56)
-FlyUpBtn.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-FlyUpBtn.BackgroundTransparency = 0.2
+FlyUpBtn.BackgroundColor3 = Color3.fromRGB(14, 18, 28)
+FlyUpBtn.BackgroundTransparency = 0.18
 FlyUpBtn.Text = "UP ▲"
 FlyUpBtn.TextColor3 = Settings.AccentColor
 FlyUpBtn.Font = Enum.Font.GothamBold
@@ -520,8 +470,8 @@ table.insert(ThemeElements.Texts, FlyUpBtn)
 local FlyDownBtn = Instance.new("TextButton")
 FlyDownBtn.Size = UDim2.new(1, 0, 0, 56)
 FlyDownBtn.Position = UDim2.new(0, 0, 0, 64)
-FlyDownBtn.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
-FlyDownBtn.BackgroundTransparency = 0.2
+FlyDownBtn.BackgroundColor3 = Color3.fromRGB(14, 18, 28)
+FlyDownBtn.BackgroundTransparency = 0.18
 FlyDownBtn.Text = "DN ▼"
 FlyDownBtn.TextColor3 = Settings.AccentColor
 FlyDownBtn.Font = Enum.Font.GothamBold
@@ -530,12 +480,12 @@ FlyDownBtn.Parent = MobileFlyFrame
 Instance.new("UICorner", FlyDownBtn).CornerRadius = UDim.new(0, 8)
 table.insert(ThemeElements.Texts, FlyDownBtn)
 
--- ГЛАВНОЕ ОКНО В СТИЛЕ NOIRE (Боковая навигация + тёмный минимализм)
+-- ГЛАВНОЕ ОКНО В СТИЛЕ NUAR (Standoff 2)
 local MainFrame = Instance.new("Frame")
-MainFrame.Name = "NoireMainWindow"
-MainFrame.Size = UDim2.new(0, 500, 0, 340)
-MainFrame.Position = UDim2.new(0.5, -250, 0.5, -170)
-MainFrame.BackgroundColor3 = Color3.fromRGB(11, 11, 15)
+MainFrame.Name = "NuarMainWindow"
+MainFrame.Size = UDim2.new(0, 505, 0, 345)
+MainFrame.Position = UDim2.new(0.5, -252, 0.5, -172)
+MainFrame.BackgroundColor3 = Color3.fromRGB(11, 14, 22)
 MainFrame.Visible = true
 MainFrame.BorderSizePixel = 0
 MainFrame.Active = true
@@ -546,53 +496,53 @@ MainFrame.Parent = ScreenGui
 Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
 
 local MainStroke = Instance.new("UIStroke")
-MainStroke.Color = Color3.fromRGB(35, 35, 45)
-MainStroke.Thickness = 1.3
+MainStroke.Color = Color3.fromRGB(28, 36, 54)
+MainStroke.Thickness = 1.4
 MainStroke.Parent = MainFrame
 
--- Левая боковая панель (Sidebar как в Noire Standoff 2)
+-- Левая боковая панель Nuar
 local Sidebar = Instance.new("Frame")
-Sidebar.Size = UDim2.new(0, 130, 1, 0)
-Sidebar.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+Sidebar.Size = UDim2.new(0, 132, 1, 0)
+Sidebar.BackgroundColor3 = Color3.fromRGB(14, 18, 28)
 Sidebar.BorderSizePixel = 0
 Sidebar.Parent = MainFrame
 
 local SidebarDivider = Instance.new("Frame")
 SidebarDivider.Size = UDim2.new(0, 1, 1, 0)
 SidebarDivider.Position = UDim2.new(1, 0, 0, 0)
-SidebarDivider.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
+SidebarDivider.BackgroundColor3 = Color3.fromRGB(26, 34, 52)
 SidebarDivider.BorderSizePixel = 0
 SidebarDivider.Parent = Sidebar
 
 local BrandTitle = Instance.new("TextLabel")
 BrandTitle.Size = UDim2.new(1, -16, 0, 26)
-BrandTitle.Position = UDim2.new(0, 12, 0, 12)
+BrandTitle.Position = UDim2.new(0, 14, 0, 12)
 BrandTitle.BackgroundTransparency = 1
-BrandTitle.Text = "NOIRE"
+BrandTitle.Text = "NUAR"
 BrandTitle.TextColor3 = Settings.AccentColor
 BrandTitle.Font = Enum.Font.GothamBlack
-BrandTitle.TextSize = 18
+BrandTitle.TextSize = 19
 BrandTitle.TextXAlignment = Enum.TextXAlignment.Left
 BrandTitle.Parent = Sidebar
 table.insert(ThemeElements.Texts, BrandTitle)
 
 local BrandSub = Instance.new("TextLabel")
 BrandSub.Size = UDim2.new(1, -16, 0, 14)
-BrandSub.Position = UDim2.new(0, 12, 0, 36)
+BrandSub.Position = UDim2.new(0, 14, 0, 36)
 BrandSub.BackgroundTransparency = 1
-BrandSub.Text = "POPKAHUB • V3.0"
-BrandSub.TextColor3 = Color3.fromRGB(120, 120, 135)
+BrandSub.Text = "POPKAHUB • V3.1"
+BrandSub.TextColor3 = Color3.fromRGB(115, 130, 155)
 BrandSub.Font = Enum.Font.GothamBold
 BrandSub.TextSize = 9
 BrandSub.TextXAlignment = Enum.TextXAlignment.Left
 BrandSub.Parent = Sidebar
 
 local TabContainer = Instance.new("ScrollingFrame")
-TabContainer.Size = UDim2.new(1, -12, 1, -64)
-TabContainer.Position = UDim2.new(0, 6, 0, 58)
+TabContainer.Size = UDim2.new(1, -12, 1, -62)
+TabContainer.Position = UDim2.new(0, 6, 0, 56)
 TabContainer.BackgroundTransparency = 1
 TabContainer.ScrollBarThickness = 0
-TabContainer.CanvasSize = UDim2.new(0, 0, 0, 290)
+TabContainer.CanvasSize = UDim2.new(0, 0, 0, 300)
 TabContainer.Parent = Sidebar
 
 local TabListLayout = Instance.new("UIListLayout")
@@ -601,9 +551,9 @@ TabListLayout.Parent = TabContainer
 
 -- Правая область контента
 local ContentHeader = Instance.new("Frame")
-ContentHeader.Size = UDim2.new(1, -131, 0, 38)
-ContentHeader.Position = UDim2.new(0, 131, 0, 0)
-ContentHeader.BackgroundColor3 = Color3.fromRGB(13, 13, 18)
+ContentHeader.Size = UDim2.new(1, -133, 0, 38)
+ContentHeader.Position = UDim2.new(0, 133, 0, 0)
+ContentHeader.BackgroundColor3 = Color3.fromRGB(12, 16, 25)
 ContentHeader.BorderSizePixel = 0
 ContentHeader.Parent = MainFrame
 
@@ -612,7 +562,7 @@ ActiveTabTitle.Size = UDim2.new(1, -50, 1, 0)
 ActiveTabTitle.Position = UDim2.new(0, 14, 0, 0)
 ActiveTabTitle.BackgroundTransparency = 1
 ActiveTabTitle.Text = "COMBAT"
-ActiveTabTitle.TextColor3 = Color3.fromRGB(235, 235, 245)
+ActiveTabTitle.TextColor3 = Color3.fromRGB(235, 242, 255)
 ActiveTabTitle.Font = Enum.Font.GothamBold
 ActiveTabTitle.TextSize = 12
 ActiveTabTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -621,9 +571,9 @@ ActiveTabTitle.Parent = ContentHeader
 local CloseBtn = Instance.new("TextButton")
 CloseBtn.Size = UDim2.new(0, 26, 0, 26)
 CloseBtn.Position = UDim2.new(1, -32, 0.5, -13)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(24, 24, 32)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(22, 28, 42)
 CloseBtn.Text = "✕"
-CloseBtn.TextColor3 = Color3.fromRGB(180, 180, 195)
+CloseBtn.TextColor3 = Color3.fromRGB(180, 195, 215)
 CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.TextSize = 11
 CloseBtn.Parent = ContentHeader
@@ -645,10 +595,10 @@ local Pages, TabButtons = {}, {}
 local function CreateTab(tabName, iconPrefix)
     local TabBtn = Instance.new("TextButton")
     TabBtn.Size = UDim2.new(1, 0, 0, 30)
-    TabBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 27)
+    TabBtn.BackgroundColor3 = Color3.fromRGB(20, 26, 40)
     TabBtn.BackgroundTransparency = 1
     TabBtn.Text = "  " .. iconPrefix .. "  " .. tabName
-    TabBtn.TextColor3 = Color3.fromRGB(145, 145, 160)
+    TabBtn.TextColor3 = Color3.fromRGB(140, 155, 180)
     TabBtn.Font = Enum.Font.GothamBold
     TabBtn.TextSize = 10
     TabBtn.TextXAlignment = Enum.TextXAlignment.Left
@@ -666,8 +616,8 @@ local function CreateTab(tabName, iconPrefix)
     table.insert(ThemeElements.Backgrounds, Indicator)
 
     local Page = Instance.new("ScrollingFrame")
-    Page.Size = UDim2.new(1, -145, 1, -46)
-    Page.Position = UDim2.new(0, 138, 0, 40)
+    Page.Size = UDim2.new(1, -147, 1, -46)
+    Page.Position = UDim2.new(0, 140, 0, 40)
     Page.BackgroundTransparency = 1
     Page.CanvasSize = UDim2.new(0, 0, 0, 950)
     Page.ScrollBarThickness = 2
@@ -692,7 +642,7 @@ local function CreateTab(tabName, iconPrefix)
             local isActive = (name == tabName)
             p.Visible = isActive
             TabButtons[name].BackgroundTransparency = isActive and 0 or 1
-            TabButtons[name].TextColor3 = isActive and Color3.fromRGB(245, 245, 255) or Color3.fromRGB(145, 145, 160)
+            TabButtons[name].TextColor3 = isActive and Color3.fromRGB(240, 248, 255) or Color3.fromRGB(140, 155, 180)
             local ind = TabButtons[name]:FindFirstChild("Indicator")
             if ind then ind.Visible = isActive end
         end
@@ -701,17 +651,20 @@ local function CreateTab(tabName, iconPrefix)
 end
 
 local CombatPage = CreateTab("Combat", "⌖")
-local RagePage = CreateTab("Rage / Silent", "⚡")
+local RagePage = CreateTab("Rage", "⚡")
 local VisualPage = CreateTab("Visuals", "👁")
 local MovementPage = CreateTab("Movement", "➤")
-local AuxPage = CreateTab("Vagrant Misc", "⚙")
+local AuxPage = CreateTab("Vagrant", "⚙")
+local BindsPage = CreateTab("Binds", "⌨")
 local ConfigPage = CreateTab("Configs", "☰")
 local SettingPage = CreateTab("Settings", "✦")
 
 Pages["Combat"].Visible = true
 TabButtons["Combat"].BackgroundTransparency = 0
-TabButtons["Combat"].TextColor3 = Color3.fromRGB(245, 245, 255)
+TabButtons["Combat"].TextColor3 = Color3.fromRGB(240, 248, 255)
 TabButtons["Combat"].Indicator.Visible = true
+
+local FloatingBindButtons = {}
 
 local function UpdateUIColors()
     for _, obj in ipairs(ThemeElements.Backgrounds) do obj.BackgroundColor3 = Settings.AccentColor end
@@ -719,18 +672,131 @@ local function UpdateUIColors()
     for _, obj in ipairs(ThemeElements.Strokes) do obj.Color = Settings.AccentColor end
     for _, obj in ipairs(ThemeElements.Scrolls) do obj.ScrollBarImageColor3 = Settings.AccentColor end
     for _, sw in ipairs(ThemeElements.Switches) do
-        if sw.State then sw.Track.BackgroundColor3 = Settings.AccentColor end
+        sw.Track.BackgroundColor3 = sw.State and Settings.AccentColor or Color3.fromRGB(32, 40, 58)
+        sw.Knob.Position = sw.State and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
     end
 end
 
--- Noire Компоненты UI
+-- Функция программного переключения любой настройки (для биндов и меню)
+local function SetFeatureState(settingKey, newState)
+    Settings[settingKey] = newState
+    if settingKey == "Fly" then
+        MobileFlyFrame.Visible = newState
+    elseif settingKey == "ShowFOV" then
+        FOVFrame.Visible = newState
+    elseif settingKey == "CustomCrosshair" then
+        CrosshairH.Visible = newState
+        CrosshairV.Visible = newState
+    end
+    for _, cb in ipairs(UIRefreshCallbacks) do
+        pcall(cb)
+    end
+end
+
+-- Экранные кнопки-бинды с возможностью перетаскивания и заморозки
+local function CreateFloatingBindButton(settingKey)
+    local cfg = BindConfigs[settingKey]
+    local Btn = Instance.new("TextButton")
+    Btn.Name = "BindBtn_" .. settingKey
+    Btn.Size = UDim2.new(0, 62, 0, 32)
+    Btn.Position = UDim2.new(cfg.X, 0, cfg.Y, 0)
+    Btn.BackgroundColor3 = Color3.fromRGB(12, 16, 26)
+    Btn.BackgroundTransparency = 0.15
+    Btn.Text = cfg.Label
+    Btn.TextColor3 = Color3.fromRGB(220, 230, 245)
+    Btn.Font = Enum.Font.GothamBold
+    Btn.TextSize = 10
+    Btn.Visible = cfg.Enabled
+    Btn.ZIndex = 22
+    Btn.Parent = ScreenGui
+    Instance.new("UICorner", Btn).CornerRadius = UDim.new(0, 8)
+
+    local Stroke = Instance.new("UIStroke")
+    Stroke.Color = Color3.fromRGB(45, 55, 78)
+    Stroke.Thickness = 1.4
+    Stroke.Parent = Btn
+
+    local function RefreshBindVisual()
+        Btn.Visible = cfg.Enabled
+        Btn.Position = UDim2.new(cfg.X, 0, cfg.Y, 0)
+        if Settings.EditBindsMode then
+            Stroke.Color = Color3.fromRGB(255, 200, 40)
+            Btn.Text = "✥ " .. cfg.Label
+        else
+            local active = Settings[settingKey]
+            Stroke.Color = active and Settings.AccentColor or Color3.fromRGB(45, 55, 78)
+            Btn.TextColor3 = active and Settings.AccentColor or Color3.fromRGB(220, 230, 245)
+            Btn.Text = cfg.Label
+        end
+    end
+
+    table.insert(UIRefreshCallbacks, RefreshBindVisual)
+    FloatingBindButtons[settingKey] = {Button = Btn, Refresh = RefreshBindVisual}
+
+    -- Перетаскивание в режиме EditBindsMode, иначе клик-активация
+    local dragging = false
+    local dragStart, startPos, movedDist = nil, nil, 0
+
+    Btn.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            if Settings.EditBindsMode then
+                dragging = true
+                dragStart = inp.Position
+                startPos = Btn.Position
+                movedDist = 0
+            else
+                SetFeatureState(settingKey, not Settings[settingKey])
+            end
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(inp)
+        if dragging and Settings.EditBindsMode and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
+            local delta = inp.Position - dragStart
+            movedDist = delta.Magnitude
+            local vp = Camera.ViewportSize
+            local newX = math.clamp(startPos.X.Scale + (delta.X / vp.X), 0.01, 0.90)
+            local newY = math.clamp(startPos.Y.Scale + (delta.Y / vp.Y), 0.05, 0.92)
+            cfg.X = newX
+            cfg.Y = newY
+            Btn.Position = UDim2.new(newX, 0, newY, 0)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    RefreshBindVisual()
+end
+
+for key, _ in pairs(BindConfigs) do
+    CreateFloatingBindButton(key)
+end
+
+-- Обработка клавиш ПК для биндов
+UserInputService.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    if inp.UserInputType == Enum.UserInputType.Keyboard then
+        local pressedName = inp.KeyCode.Name:upper()
+        for settingKey, cfg in pairs(BindConfigs) do
+            if cfg.Key and cfg.Key ~= "" and cfg.Key:upper() == pressedName then
+                SetFeatureState(settingKey, not Settings[settingKey])
+            end
+        end
+    end
+end)
+
+-- Nuar Компоненты UI
 local function CreateToggle(parent, name, settingKey, callback)
     local Btn = Instance.new("TextButton")
     Btn.Size = UDim2.new(1, -6, 0, 32)
-    Btn.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+    Btn.BackgroundColor3 = Color3.fromRGB(16, 21, 33)
     Btn.AutoButtonColor = false
     Btn.Text = "   " .. name
-    Btn.TextColor3 = Color3.fromRGB(215, 215, 225)
+    Btn.TextColor3 = Color3.fromRGB(215, 225, 240)
     Btn.Font = Enum.Font.Gotham
     Btn.TextSize = 11
     Btn.TextXAlignment = Enum.TextXAlignment.Left
@@ -740,27 +806,32 @@ local function CreateToggle(parent, name, settingKey, callback)
     local Track = Instance.new("Frame")
     Track.Size = UDim2.new(0, 32, 0, 16)
     Track.Position = UDim2.new(1, -40, 0.5, -8)
-    Track.BackgroundColor3 = Settings[settingKey] and Settings.AccentColor or Color3.fromRGB(36, 36, 46)
+    Track.BackgroundColor3 = Settings[settingKey] and Settings.AccentColor or Color3.fromRGB(32, 40, 58)
     Track.Parent = Btn
     Instance.new("UICorner", Track).CornerRadius = UDim.new(1, 0)
 
     local Knob = Instance.new("Frame")
     Knob.Size = UDim2.new(0, 12, 0, 12)
     Knob.Position = Settings[settingKey] and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
-    Knob.BackgroundColor3 = Color3.fromRGB(245, 245, 250)
+    Knob.BackgroundColor3 = Color3.fromRGB(245, 248, 255)
     Knob.Parent = Track
     Instance.new("UICorner", Knob).CornerRadius = UDim.new(1, 0)
 
     local swData = {Track = Track, Knob = Knob, State = Settings[settingKey]}
     table.insert(ThemeElements.Switches, swData)
 
-    Btn.MouseButton1Click:Connect(function()
-        Settings[settingKey] = not Settings[settingKey]
+    local function SyncSwitch()
         local st = Settings[settingKey]
         swData.State = st
-        Track.BackgroundColor3 = st and Settings.AccentColor or Color3.fromRGB(36, 36, 46)
+        Track.BackgroundColor3 = st and Settings.AccentColor or Color3.fromRGB(32, 40, 58)
         local pos = st and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
-        TweenService:Create(Knob, TweenInfo.new(0.15), {Position = pos}):Play()
+        TweenService:Create(Knob, TweenInfo.new(0.14), {Position = pos}):Play()
+    end
+    table.insert(UIRefreshCallbacks, SyncSwitch)
+
+    Btn.MouseButton1Click:Connect(function()
+        local st = not Settings[settingKey]
+        SetFeatureState(settingKey, st)
         if callback then callback(st) end
     end)
     return Btn
@@ -769,7 +840,7 @@ end
 local function CreateSlider(parent, name, settingKey, minVal, maxVal, step, callback)
     local Frame = Instance.new("Frame")
     Frame.Size = UDim2.new(1, -6, 0, 40)
-    Frame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+    Frame.BackgroundColor3 = Color3.fromRGB(16, 21, 33)
     Frame.Parent = parent
     Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 6)
 
@@ -778,7 +849,7 @@ local function CreateSlider(parent, name, settingKey, minVal, maxVal, step, call
     Label.Position = UDim2.new(0, 10, 0, 4)
     Label.BackgroundTransparency = 1
     Label.Text = name
-    Label.TextColor3 = Color3.fromRGB(190, 190, 205)
+    Label.TextColor3 = Color3.fromRGB(185, 200, 220)
     Label.Font = Enum.Font.Gotham
     Label.TextSize = 10
     Label.TextXAlignment = Enum.TextXAlignment.Left
@@ -799,7 +870,7 @@ local function CreateSlider(parent, name, settingKey, minVal, maxVal, step, call
     local Bar = Instance.new("TextButton")
     Bar.Size = UDim2.new(1, -20, 0, 6)
     Bar.Position = UDim2.new(0, 10, 0, 26)
-    Bar.BackgroundColor3 = Color3.fromRGB(32, 32, 42)
+    Bar.BackgroundColor3 = Color3.fromRGB(28, 36, 52)
     Bar.Text = ""
     Bar.AutoButtonColor = false
     Bar.Parent = Frame
@@ -846,7 +917,7 @@ end
 local function CreateColorPresets(parent, name, settingKey)
     local Frame = Instance.new("Frame")
     Frame.Size = UDim2.new(1, -6, 0, 56)
-    Frame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+    Frame.BackgroundColor3 = Color3.fromRGB(16, 21, 33)
     Frame.Parent = parent
     Instance.new("UICorner", Frame).CornerRadius = UDim.new(0, 6)
 
@@ -855,16 +926,16 @@ local function CreateColorPresets(parent, name, settingKey)
     Lbl.Position = UDim2.new(0, 10, 0, 4)
     Lbl.BackgroundTransparency = 1
     Lbl.Text = name
-    Lbl.TextColor3 = Color3.fromRGB(190, 190, 205)
+    Lbl.TextColor3 = Color3.fromRGB(185, 200, 220)
     Lbl.Font = Enum.Font.Gotham
     Lbl.TextSize = 10
     Lbl.TextXAlignment = Enum.TextXAlignment.Left
     Lbl.Parent = Frame
 
     local Colors = {
-        Color3.fromRGB(230, 46, 77), Color3.fromRGB(0, 255, 170), Color3.fromRGB(65, 145, 255),
-        Color3.fromRGB(255, 200, 45), Color3.fromRGB(180, 70, 255), Color3.fromRGB(255, 255, 255),
-        Color3.fromRGB(255, 115, 30), Color3.fromRGB(0, 230, 255)
+        Color3.fromRGB(0, 210, 255), Color3.fromRGB(0, 255, 170), Color3.fromRGB(70, 130, 255),
+        Color3.fromRGB(255, 55, 85), Color3.fromRGB(255, 200, 45), Color3.fromRGB(180, 75, 255),
+        Color3.fromRGB(255, 255, 255), Color3.fromRGB(255, 120, 30)
     }
     for i, col in ipairs(Colors) do
         local btn = Instance.new("TextButton")
@@ -876,14 +947,17 @@ local function CreateColorPresets(parent, name, settingKey)
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 4)
         btn.MouseButton1Click:Connect(function()
             Settings[settingKey] = col
-            if settingKey == "AccentColor" then UpdateUIColors() end
+            if settingKey == "AccentColor" then
+                UpdateUIColors()
+                for _, cb in ipairs(UIRefreshCallbacks) do pcall(cb) end
+            end
         end)
     end
 end
 
 -- Заполнение вкладок
 pcall(function()
-    -- COMBAT
+    -- COMBAT (без неработающих хитбоксов/Silent Aim)
     CreateToggle(CombatPage, "Camera Aimbot", "Aimbot")
     CreateToggle(CombatPage, "Wall Check", "AimbotWallCheck")
     CreateToggle(CombatPage, "Show FOV Circle", "ShowFOV", function(s) FOVFrame.Visible = s end)
@@ -893,11 +967,9 @@ pcall(function()
     CreateSlider(CombatPage, "Max Distance", "AimbotDistance", 50, 2500, 50)
     CreateToggle(CombatPage, "Auto Triggerbot", "Triggerbot")
     CreateSlider(CombatPage, "Trigger Delay (sec)", "TriggerbotDelay", 0.01, 0.5, 0.01)
-    CreateToggle(CombatPage, "No Recoil & No Spread (Memory + Tool)", "NoRecoil")
+    CreateToggle(CombatPage, "Anti-Recoil (Camera Lock + Gun)", "NoRecoil")
 
-    -- RAGE / SILENT
-    CreateToggle(RagePage, "Silent Aim (HRP Hitbox + Magnet)", "SilentAim")
-    CreateSlider(RagePage, "Silent Hitbox Size", "SilentHitboxSize", 3, 18, 1)
+    -- RAGE
     CreateToggle(RagePage, "Ragebot Instant Lock", "Ragebot")
     CreateToggle(RagePage, "Anti-Aim Spinbot", "AntiAim")
     CreateSlider(RagePage, "Spinbot Speed", "SpinSpeed", 5, 100, 5)
@@ -910,7 +982,7 @@ pcall(function()
     CreateToggle(VisualPage, "ESP Head Dot", "ESPHeadDot")
     CreateToggle(VisualPage, "ESP Tracers", "ESPTracerLines")
     CreateToggle(VisualPage, "ESP Held Weapon", "ESPWeapon")
-    CreateToggle(VisualPage, "ESP Noire Badge", "ESPUserTag")
+    CreateToggle(VisualPage, "ESP Nuar Badge", "ESPUserTag")
     CreateToggle(VisualPage, "Rainbow ESP", "RainbowESP")
     CreateSlider(VisualPage, "ESP Distance", "ESPDistance", 100, 5000, 50)
     CreateToggle(VisualPage, "Loot & Crates ESP", "ESPItem")
@@ -949,9 +1021,9 @@ pcall(function()
     CreateToggle(VisualPage, "Night Mode", "NightMode", UpdateLighting)
     CreateToggle(VisualPage, "No Effects & Weather", "NoEffects", PurgeEffects)
 
-    -- MOVEMENT (ANTI-FLAG BYPASS)
-    CreateToggle(MovementPage, "Bypass Fly (No Rubberband)", "Fly", function(s) MobileFlyFrame.Visible = s end)
-    CreateSlider(MovementPage, "Fly Speed", "FlySpeed", 15, 65, 1)
+    -- MOVEMENT (ANTI-DROP BYPASS)
+    CreateToggle(MovementPage, "Anti-Drop Fly (Long Flight)", "Fly", function(s) MobileFlyFrame.Visible = s end)
+    CreateSlider(MovementPage, "Fly Speed", "FlySpeed", 15, 55, 1)
     CreateToggle(MovementPage, "Noclip", "Noclip")
     CreateToggle(MovementPage, "Bypass SpeedHack (Up to 50)", "SpeedHack")
     CreateSlider(MovementPage, "Walk Speed", "CustomSpeed", 16, 50, 1)
@@ -967,21 +1039,95 @@ pcall(function()
     CreateToggle(AuxPage, "Auto Sprint", "AutoSprint")
     CreateToggle(AuxPage, "Enemy Radar Alert", "EnemyAlert")
 
+    -- BINDS (ЭКРАННЫЕ КНОПКИ + КЛАВИШИ ПК + LOCK/UNLOCK ПОЗИЦИЙ)
+    CreateToggle(BindsPage, "Unlock & Drag Screen Buttons (Lock when OFF)", "EditBindsMode", function()
+        for _, cb in ipairs(UIRefreshCallbacks) do pcall(cb) end
+    end)
+
+    local bindOrder = {"Fly", "SpeedHack", "Aimbot", "ESP", "Noclip", "Triggerbot", "Ragebot", "AutoHeal"}
+    for _, keyName in ipairs(bindOrder) do
+        local cfg = BindConfigs[keyName]
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, -6, 0, 34)
+        row.BackgroundColor3 = Color3.fromRGB(16, 21, 33)
+        row.Parent = BindsPage
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+        local titleLbl = Instance.new("TextLabel")
+        titleLbl.Size = UDim2.new(0, 110, 1, 0)
+        titleLbl.Position = UDim2.new(0, 10, 0, 0)
+        titleLbl.BackgroundTransparency = 1
+        titleLbl.Text = keyName .. " (" .. cfg.Label .. ")"
+        titleLbl.TextColor3 = Color3.fromRGB(215, 225, 240)
+        titleLbl.Font = Enum.Font.GothamBold
+        titleLbl.TextSize = 10
+        titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+        titleLbl.Parent = row
+
+        -- Кнопка включения экранной кнопки для телефона/планшета
+        local mobToggle = Instance.new("TextButton")
+        mobToggle.Size = UDim2.new(0, 88, 0, 22)
+        mobToggle.Position = UDim2.new(1, -148, 0.5, -11)
+        mobToggle.BackgroundColor3 = cfg.Enabled and Settings.AccentColor or Color3.fromRGB(28, 36, 52)
+        mobToggle.Text = cfg.Enabled and "Screen Btn: ON" or "Screen Btn: OFF"
+        mobToggle.TextColor3 = cfg.Enabled and Color3.fromRGB(10, 14, 22) or Color3.fromRGB(185, 200, 220)
+        mobToggle.Font = Enum.Font.GothamBold
+        mobToggle.TextSize = 9
+        mobToggle.Parent = row
+        Instance.new("UICorner", mobToggle).CornerRadius = UDim.new(0, 5)
+
+        local function RefreshRow()
+            mobToggle.BackgroundColor3 = cfg.Enabled and Settings.AccentColor or Color3.fromRGB(28, 36, 52)
+            mobToggle.Text = cfg.Enabled and "Screen Btn: ON" or "Screen Btn: OFF"
+            mobToggle.TextColor3 = cfg.Enabled and Color3.fromRGB(10, 14, 22) or Color3.fromRGB(185, 200, 220)
+        end
+        table.insert(UIRefreshCallbacks, RefreshRow)
+
+        mobToggle.MouseButton1Click:Connect(function()
+            cfg.Enabled = not cfg.Enabled
+            for _, cb in ipairs(UIRefreshCallbacks) do pcall(cb) end
+        end)
+
+        -- Поле клавиши ПК
+        local keyBox = Instance.new("TextBox")
+        keyBox.Size = UDim2.new(0, 46, 0, 22)
+        keyBox.Position = UDim2.new(1, -54, 0.5, -11)
+        keyBox.BackgroundColor3 = Color3.fromRGB(24, 31, 46)
+        keyBox.Text = cfg.Key
+        keyBox.PlaceholderText = "Key"
+        keyBox.TextColor3 = Settings.AccentColor
+        keyBox.Font = Enum.Font.GothamBold
+        keyBox.TextSize = 10
+        keyBox.Parent = row
+        Instance.new("UICorner", keyBox).CornerRadius = UDim.new(0, 5)
+
+        keyBox.FocusLost:Connect(function()
+            local txt = keyBox.Text:gsub("%s+", ""):upper()
+            if #txt > 0 then
+                cfg.Key = txt:sub(1, 1)
+                keyBox.Text = cfg.Key
+            else
+                cfg.Key = ""
+                keyBox.Text = "-"
+            end
+        end)
+    end
+
     -- SETTINGS
     CreateToggle(SettingPage, "Anti-AFK", "AntiAFK")
-    CreateToggle(SettingPage, "Rainbow Accent Theme", "RainbowUI")
-    CreateColorPresets(SettingPage, "Noire Accent Color", "AccentColor")
+    CreateToggle(SettingPage, "Rainbow Nuar Accent", "RainbowUI")
+    CreateColorPresets(SettingPage, "Nuar Accent Color", "AccentColor")
     CreateColorPresets(SettingPage, "FOV Circle Color", "FOVColor")
     CreateColorPresets(SettingPage, "ESP Color", "ESPColor")
 end)
 
--- Конфиги
+-- Конфиги (сохраняют также позиции биндов)
 local CfgNameInput = Instance.new("TextBox")
 CfgNameInput.Size = UDim2.new(1, -6, 0, 32)
-CfgNameInput.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+CfgNameInput.BackgroundColor3 = Color3.fromRGB(16, 21, 33)
 CfgNameInput.PlaceholderText = "Config name..."
 CfgNameInput.Text = ""
-CfgNameInput.TextColor3 = Color3.fromRGB(240, 240, 245)
+CfgNameInput.TextColor3 = Color3.fromRGB(240, 248, 255)
 CfgNameInput.Font = Enum.Font.Gotham
 CfgNameInput.TextSize = 11
 CfgNameInput.Parent = ConfigPage
@@ -990,8 +1136,8 @@ Instance.new("UICorner", CfgNameInput).CornerRadius = UDim.new(0, 6)
 local CreateCfgBtn = Instance.new("TextButton")
 CreateCfgBtn.Size = UDim2.new(1, -6, 0, 32)
 CreateCfgBtn.BackgroundColor3 = Settings.AccentColor
-CreateCfgBtn.Text = "Save Config"
-CreateCfgBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CreateCfgBtn.Text = "Save Config + Binds"
+CreateCfgBtn.TextColor3 = Color3.fromRGB(10, 14, 22)
 CreateCfgBtn.Font = Enum.Font.GothamBold
 CreateCfgBtn.TextSize = 11
 CreateCfgBtn.Parent = ConfigPage
@@ -1016,7 +1162,7 @@ local function RefreshConfigs()
             if fname then
                 local row = Instance.new("Frame")
                 row.Size = UDim2.new(1, 0, 0, 32)
-                row.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+                row.BackgroundColor3 = Color3.fromRGB(16, 21, 33)
                 row.Parent = CfgListFrame
                 Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
 
@@ -1025,7 +1171,7 @@ local function RefreshConfigs()
                 lbl.Position = UDim2.new(0, 10, 0, 0)
                 lbl.BackgroundTransparency = 1
                 lbl.Text = fname:gsub("%.json", "")
-                lbl.TextColor3 = Color3.fromRGB(220, 220, 230)
+                lbl.TextColor3 = Color3.fromRGB(220, 230, 245)
                 lbl.Font = Enum.Font.Gotham
                 lbl.TextSize = 10
                 lbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -1034,7 +1180,7 @@ local function RefreshConfigs()
                 local loadB = Instance.new("TextButton")
                 loadB.Size = UDim2.new(0, 44, 0, 22)
                 loadB.Position = UDim2.new(1, -98, 0.5, -11)
-                loadB.BackgroundColor3 = Color3.fromRGB(35, 145, 80)
+                loadB.BackgroundColor3 = Color3.fromRGB(30, 150, 90)
                 loadB.Text = "Load"
                 loadB.TextColor3 = Color3.fromRGB(255, 255, 255)
                 loadB.Font = Enum.Font.GothamBold
@@ -1045,7 +1191,7 @@ local function RefreshConfigs()
                 local delB = Instance.new("TextButton")
                 delB.Size = UDim2.new(0, 44, 0, 22)
                 delB.Position = UDim2.new(1, -48, 0.5, -11)
-                delB.BackgroundColor3 = Color3.fromRGB(180, 40, 55)
+                delB.BackgroundColor3 = Color3.fromRGB(185, 45, 60)
                 delB.Text = "Del"
                 delB.TextColor3 = Color3.fromRGB(255, 255, 255)
                 delB.Font = Enum.Font.GothamBold
@@ -1057,15 +1203,27 @@ local function RefreshConfigs()
                     if readfile then
                         local ok, res = pcall(function() return HttpService:JSONDecode(readfile(file)) end)
                         if ok and type(res) == "table" then
-                            for k, v in pairs(res) do
+                            local sData = res.Settings or res
+                            for k, v in pairs(sData) do
                                 if Settings[k] ~= nil then
                                     Settings[k] = (type(v) == "table" and v.R) and Color3.new(v.R, v.G, v.B) or v
+                                end
+                            end
+                            if type(res.Binds) == "table" then
+                                for bk, bv in pairs(res.Binds) do
+                                    if BindConfigs[bk] then
+                                        BindConfigs[bk].Enabled = bv.Enabled
+                                        BindConfigs[bk].Key = bv.Key
+                                        BindConfigs[bk].X = bv.X
+                                        BindConfigs[bk].Y = bv.Y
+                                    end
                                 end
                             end
                             MobileFlyFrame.Visible = Settings.Fly
                             FOVFrame.Visible = Settings.ShowFOV
                             FOVFrame.Size = UDim2.new(0, Settings.AimbotFOV * 2, 0, Settings.AimbotFOV * 2)
                             UpdateUIColors()
+                            for _, cb in ipairs(UIRefreshCallbacks) do pcall(cb) end
                         end
                     end
                 end)
@@ -1080,18 +1238,19 @@ end
 CreateCfgBtn.MouseButton1Click:Connect(function()
     local name = CfgNameInput.Text
     if name ~= "" and writefile then
-        local t = {}
+        local sTable = {}
         for k, v in pairs(Settings) do
-            t[k] = typeof(v) == "Color3" and {R = v.R, G = v.G, B = v.B} or v
+            sTable[k] = typeof(v) == "Color3" and {R = v.R, G = v.G, B = v.B} or v
         end
-        writefile(ConfigFolder .. "/" .. name .. ".json", HttpService:JSONEncode(t))
+        local payload = {Settings = sTable, Binds = BindConfigs}
+        writefile(ConfigFolder .. "/" .. name .. ".json", HttpService:JSONEncode(payload))
         RefreshConfigs()
         CfgNameInput.Text = ""
     end
 end)
 RefreshConfigs()
 
--- FLY УПРАВЛЕНИЕ (BYPASS БЕЗ РЕЗИНКИ)
+-- FLY УПРАВЛЕНИЕ
 local flyKeys = {f = 0, b = 0, l = 0, r = 0, u = 0, d = 0}
 FlyUpBtn.MouseButton1Down:Connect(function() flyKeys.u = 1 end)
 FlyUpBtn.MouseButton1Up:Connect(function() flyKeys.u = 0 end)
@@ -1121,67 +1280,49 @@ ProximityPromptService.PromptButtonHoldBegan:Connect(function(prompt)
     if Settings.FastPrompt then pcall(fireproximityprompt, prompt) end
 end)
 
--- NO RECOIL & NO SPREAD (Tool + ReplicatedStorage + GC Tables)
-local function StripSpreadFromTable(tbl)
-    if type(tbl) ~= "table" then return end
-    local zeroKeys = {
-        "recoil", "spread", "hipspread", "aimspread", "maxspread", "minspread",
-        "kick", "camerashake", "shake", "bloom", "sway", "deviation", "inaccuracy",
-        "recoilmin", "recoilmax", "recoilx", "recoily", "verticalrecoil", "horizontalrecoil"
-    }
-    for k, v in pairs(tbl) do
-        if type(k) == "string" then
-            local kl = k:lower()
-            for _, targetKey in ipairs(zeroKeys) do
-                if kl == targetKey or kl:find(targetKey) then
-                    if type(v) == "number" and v ~= 0 then
-                        pcall(function() rawset(tbl, k, 0) end)
-                    elseif typeof(v) == "Vector2" then
-                        pcall(function() rawset(tbl, k, Vector2.zero) end)
-                    elseif typeof(v) == "Vector3" then
-                        pcall(function() rawset(tbl, k, Vector3.zero) end)
-                    end
-                end
-            end
-        end
+-- РАБОЧИЙ ANTI-RECOIL (Camera Recoil Lock при выстреле + обнуление параметров оружия)
+local isFiring = false
+local lockedCamAngles = nil
+
+UserInputService.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        isFiring = true
+        local rx, ry, rz = Camera.CFrame:ToOrientation()
+        lockedCamAngles = Vector2.new(rx, ry)
     end
-end
+end)
+
+UserInputService.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+        isFiring = false
+        lockedCamAngles = nil
+    end
+end)
 
 task.spawn(function()
     while task.wait(0.25) do
-        if Settings.NoRecoil then
-            -- 1. Оружие в руках
-            if LocalPlayer.Character then
-                local tool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
-                if tool then
-                    for _, v in ipairs(tool:GetDescendants()) do
-                        if v:IsA("NumberValue") or v:IsA("IntValue") then
-                            local n = v.Name:lower()
-                            if n:find("recoil") or n:find("spread") or n:find("shake") or n:find("kick") or n:find("bloom") or n:find("sway") then
-                                v.Value = 0
-                            end
-                        elseif v:IsA("ModuleScript") then
-                            local ok, mod = pcall(require, v)
-                            if ok and type(mod) == "table" then StripSpreadFromTable(mod) end
+        if Settings.NoRecoil and LocalPlayer.Character then
+            local tool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            if tool then
+                for _, v in ipairs(tool:GetDescendants()) do
+                    if v:IsA("NumberValue") or v:IsA("IntValue") then
+                        local n = v.Name:lower()
+                        if n:find("recoil") or n:find("spread") or n:find("shake") or n:find("kick") or n:find("bloom") or n:find("sway") then
+                            v.Value = 0
                         end
-                    end
-                    for attrName, attrVal in pairs(tool:GetAttributes()) do
-                        local n = attrName:lower()
-                        if type(attrVal) == "number" and (n:find("recoil") or n:find("spread") or n:find("shake") or n:find("kick")) then
-                            tool:SetAttribute(attrName, 0)
+                    elseif v:IsA("ModuleScript") then
+                        local ok, mod = pcall(require, v)
+                        if ok and type(mod) == "table" then
+                            for k, val in pairs(mod) do
+                                local kl = tostring(k):lower()
+                                if type(val) == "number" and (kl:find("recoil") or kl:find("spread") or kl:find("shake") or kl:find("kick")) then
+                                    pcall(function() rawset(mod, k, 0) end)
+                                end
+                            end
                         end
                     end
                 end
-            end
-            -- 2. Таблицы конфигов в памяти (если экзекьютор поддерживает getgc)
-            if getgc then
-                pcall(function()
-                    for _, obj in ipairs(getgc(true)) do
-                        if type(obj) == "table" and (rawget(obj, "Recoil") ~= nil or rawget(obj, "Spread") ~= nil or rawget(obj, "FireRate") ~= nil) then
-                            StripSpreadFromTable(obj)
-                        end
-                    end
-                end)
             end
         end
     end
@@ -1376,16 +1517,31 @@ task.spawn(function()
     end
 end)
 
--- MAIN HEARTBEAT & RENDER LOOP
+-- MAIN HEARTBEAT (ANTI-DROP LONG FLY + SPEEDHACK)
+local lastGroundReset = tick()
 local hue, espHue = 0, 0
+
 RunService.Heartbeat:Connect(function(dt)
     local localChar = LocalPlayer.Character
     local localHRP = localChar and localChar:FindFirstChild("HumanoidRootPart")
     local hum = localChar and localChar:FindFirstChildOfClass("Humanoid")
 
-    -- Обход античита Fly (AssemblyLinearVelocity + анти-гравитация без BodyVelocity)
+    -- Улучшенный Fly без падения под землю при долгом полёте
     if Settings.Fly and localHRP and hum then
-        hum:ChangeState(Enum.HumanoidStateType.Physics)
+        local now = tick()
+        -- Каждые 1.6 сек имитируем приземление (Landed -> Running), чтобы таймер античита в воздухе обнулялся
+        if now - lastGroundReset >= 1.6 then
+            lastGroundReset = now
+            hum:ChangeState(Enum.HumanoidStateType.Landed)
+            task.defer(function()
+                if hum and Settings.Fly then
+                    hum:ChangeState(Enum.HumanoidStateType.Running)
+                end
+            end)
+        else
+            hum:ChangeState(Enum.HumanoidStateType.Running)
+        end
+
         local camCF = Camera.CFrame
         local moveDir = Vector3.zero
 
@@ -1403,15 +1559,18 @@ RunService.Heartbeat:Connect(function(dt)
             moveDir = (camCF.LookVector * forwardDot) + (camCF.RightVector * rightDot)
         end
 
+        -- Микро-шаг по CFrame + нейтрализация вертикального падения (без резкого Y-скачка)
+        local safeSpeed = math.clamp(Settings.FlySpeed, 15, 50)
         if moveDir.Magnitude > 0 then
-            local vel = moveDir.Unit * Settings.FlySpeed
-            localHRP.AssemblyLinearVelocity = Vector3.new(vel.X, vel.Y + 2.2, vel.Z)
+            local stepVec = moveDir.Unit * (safeSpeed * math.clamp(dt, 0.005, 0.033))
+            localHRP.CFrame = localHRP.CFrame + stepVec
+            localHRP.AssemblyLinearVelocity = Vector3.new(stepVec.X * 15, 0.6, stepVec.Z * 15)
         else
-            localHRP.AssemblyLinearVelocity = Vector3.new(0, 2.2, 0)
+            localHRP.AssemblyLinearVelocity = Vector3.new(0, 0.6, 0)
         end
     end
 
-    -- Обход античита SpeedHack (до 50 без флагов за счёт микро-интерполяции)
+    -- SpeedHack (работает чисто до 50)
     if Settings.SpeedHack and not Settings.Fly and localHRP and hum and hum.MoveDirection.Magnitude > 0 then
         local targetSpd = math.clamp(Settings.CustomSpeed, 16, 50)
         local extraSpd = targetSpd - 16
@@ -1437,14 +1596,26 @@ RunService.RenderStepped:Connect(function()
             ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
         end)
         local timeStr = os.date("%H:%M:%S")
-        WmText.Text = string.format("NOIRE // POPKAHUB  |  %d FPS  |  %dms  |  %s", currentFPS, ping, timeStr)
+        WmText.Text = string.format("NUAR // POPKAHUB  |  %d FPS  |  %dms  |  %s", currentFPS, ping, timeStr)
+    end
+
+    -- Anti-Recoil удержание угла камеры при зажатии огня
+    if Settings.NoRecoil and isFiring and lockedCamAngles and not Settings.Aimbot and not Settings.Ragebot then
+        local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+        if tool then
+            local curX, curY, curZ = Camera.CFrame:ToOrientation()
+            -- Гасим вертикальный подброс ствола (curX > lockedCamAngles.X)
+            if curX > lockedCamAngles.X then
+                Camera.CFrame = CFrame.new(Camera.CFrame.Position) * CFrame.fromOrientation(lockedCamAngles.X, curY, curZ)
+            else
+                lockedCamAngles = Vector2.new(curX, curY)
+            end
+        end
     end
 
     local localChar = LocalPlayer.Character
     local localHRP = localChar and localChar:FindFirstChild("HumanoidRootPart")
     local hum = localChar and localChar:FindFirstChildOfClass("Humanoid")
-
-    UpdateSilentAim()
 
     if Settings.AntiAim and localHRP and hum then
         hum.AutoRotate = false
@@ -1555,7 +1726,7 @@ RunService.RenderStepped:Connect(function()
                         local badge = head:FindFirstChild("PopkaBadge")
                         if badge then
                             local bText = badge:FindFirstChild("BadgeText")
-                            userTag = string.format("\n[%s]", bText and bText.Text or "NOIRE")
+                            userTag = string.format("\n[%s]", bText and bText.Text or "NUAR")
                         end
                     end
                     if not espBillboard then
