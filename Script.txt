@@ -19,6 +19,8 @@ local Settings = {
     SilentAim = false,
     SilentHitChance = 100,
     Aimbot = false,
+    AimPlayers = true,
+    AimNPCs = false,
     AimbotFOV = 160,
     ShowFOV = true,
     AimbotDistance = 600,
@@ -41,6 +43,7 @@ local Settings = {
     ESPUserTag = true,
     ESPItem = false,
     ESPNPC = false,
+    ESPHorse = false,
     ESPResource = false,
     ESPGlow = true,
     ESPBox = false,
@@ -50,7 +53,7 @@ local Settings = {
     RainbowESP = false,
     TransparentHat = false,
     TransparentWings = false,
-    WingSegments = 4,
+    WingSegments = 7,
     CameraFOV = 70,
     Fullbright = false,
     NightMode = false,
@@ -143,15 +146,19 @@ local function IsVisible(targetPart)
     return result.Instance:IsDescendantOf(targetPart.Parent)
 end
 
--- Поиск ближайшей цели в FOV
+-- Поиск ближайшей цели в FOV (Игроки и/или NPC)
 local function GetClosestTarget(maxFovLimit)
     local closestPart = nil
     local maxFOV = maxFovLimit or Settings.AimbotFOV
     local viewport = Camera.ViewportSize
     local center = Vector2.new(viewport.X / 2, viewport.Y / 2)
-    local localHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+    local localChar = LocalPlayer.Character
+    local localHRP = localChar and localChar:FindFirstChild("HumanoidRootPart")
 
-    if localHRP then
+    if not localHRP then return nil end
+
+    -- 1. Проверка игроков
+    if Settings.AimPlayers then
         for _, plr in ipairs(Players:GetPlayers()) do
             if plr ~= LocalPlayer and plr.Character then
                 local head = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
@@ -172,6 +179,30 @@ local function GetClosestTarget(maxFovLimit)
             end
         end
     end
+
+    -- 2. Проверка NPC (животные, мутанты, боты с Humanoid, не являющиеся игроками)
+    if Settings.AimNPCs then
+        for _, model in ipairs(workspace:GetDescendants()) do
+            if model:IsA("Model") and model ~= localChar and not Players:GetPlayerFromCharacter(model) then
+                local trgHum = model:FindFirstChildOfClass("Humanoid")
+                local head = model:FindFirstChild("Head") or model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                if trgHum and head and trgHum.Health > 0 then
+                    local worldDist = (localHRP.Position - head.Position).Magnitude
+                    if worldDist <= Settings.AimbotDistance then
+                        local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+                        if onScreen and screenPos.Z > 0 then
+                            local fovDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                            if fovDist <= maxFOV and IsVisible(head) then
+                                closestPart = head
+                                maxFOV = fovDist
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     return closestPart
 end
 
@@ -187,7 +218,6 @@ if hookmetamethod and not getgenv().PopkaSilentHooked then
 
         if not checkcaller() and Settings.SilentAim then
             if math.random(1, 100) <= Settings.SilentHitChance then
-                -- Перехват workspace:Raycast(origin, direction, raycastParams)
                 if self == workspace and method == "Raycast" and typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
                     local targetHead = GetClosestTarget(Settings.AimbotFOV)
                     if targetHead then
@@ -196,7 +226,6 @@ if hookmetamethod and not getgenv().PopkaSilentHooked then
                         args[2] = newDir
                         return oldNamecall(self, unpack(args))
                     end
-                -- Перехват устаревших Ray-методов (FindPartOnRayWithIgnoreList и т.д.)
                 elseif self == workspace and method:find("FindPartOnRay") and typeof(args[1]) == "Ray" then
                     local targetHead = GetClosestTarget(Settings.AimbotFOV)
                     if targetHead then
@@ -213,7 +242,7 @@ if hookmetamethod and not getgenv().PopkaSilentHooked then
     end)
 end
 
--- Дополнительно: магнит физических снарядов (стрелы/копья/пули в workspace)
+-- Магнит физических снарядов (стрелы/копья/пули в workspace)
 workspace.ChildAdded:Connect(function(child)
     if not Settings.SilentAim then return end
     task.defer(function()
@@ -351,56 +380,143 @@ local function ApplyCharacterCosmetics(char)
     end
 end
 
--- Крылья
+-- Красивые многослойные перьевые крылья со светящимся контуром
 local WingTriangles = {}
+local WingLines = {}
 local function RenderProceduralWings(char, rainbowColor)
     if not Settings.TransparentWings or not char then
         for _, tri in ipairs(WingTriangles) do tri.Visible = false end
+        for _, ln in ipairs(WingLines) do ln.Visible = false end
         return
     end
-    local root = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso")
+    local root = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso") or char:FindFirstChild("HumanoidRootPart")
     if not root then
         for _, tri in ipairs(WingTriangles) do tri.Visible = false end
+        for _, ln in ipairs(WingLines) do ln.Visible = false end
         return
     end
+
     local cf = root.CFrame
-    local time = tick() * 4
-    local flapAngle = math.sin(time) * 0.25
-    local triIndex = 1
+    local t = tick() * 3.4
+    local baseFlap = math.sin(t) * 0.34
+    local baseColor = Settings.RainbowESP and rainbowColor or Settings.AccentColor
+    local h, s, v = baseColor:ToHSV()
+    local tipColor = Color3.fromHSV((h + 0.08) % 1, math.clamp(s * 0.75, 0, 1), 1)
+
+    local triIdx = 1
+    local lineIdx = 1
+    local featherCount = math.max(Settings.WingSegments, 7)
+
     for side = -1, 1, 2 do
-        for seg = 1, Settings.WingSegments do
-            local factor = seg / Settings.WingSegments
-            local offsetBase = cf.Position + (cf.RightVector * (0.3 * side)) + (cf.UpVector * 0.5)
-            local tipX = side * (3.5 * factor)
-            local tipY = math.sin(time + factor) * 0.4 + (factor * 0.8)
-            local tipZ = -0.5 - (factor * 0.6)
-            local rotCF = cf * CFrame.Angles(0, flapAngle * side, math.rad(side * 10 * factor))
-            local p1, vis1 = Camera:WorldToViewportPoint(offsetBase)
-            local p2, vis2 = Camera:WorldToViewportPoint(rotCF:PointToWorldSpace(Vector3.new(tipX, tipY, tipZ)))
-            local p3, vis3 = Camera:WorldToViewportPoint(rotCF:PointToWorldSpace(Vector3.new(tipX * 0.7, tipY - 0.6, tipZ + 0.3)))
-            if vis1 and vis2 and vis3 and p1.Z > 0 and p2.Z > 0 and p3.Z > 0 then
-                if not WingTriangles[triIndex] then
+        -- Плечевой сустав крыла за спиной
+        local shoulderWorld = cf:PointToWorldSpace(Vector3.new(side * 0.45, 0.55, 0.55))
+        local wingRootCF = CFrame.new(shoulderWorld)
+            * (cf - cf.Position)
+            * CFrame.Angles(math.rad(-10), math.rad(-side * 22) + (baseFlap * side), math.rad(side * 12))
+
+        local prevTopWorld = nil
+        local prevTipWorld = nil
+
+        for i = 1, featherCount do
+            local f = i / featherCount
+            local wave = math.sin(t - f * 2.2) * (0.22 * f)
+
+            -- Верхняя дуга крыла (костяк)
+            local topLocal = Vector3.new(
+                side * (0.4 + f * 3.6),
+                0.35 + math.sin(f * math.pi * 0.72) * 1.45 + wave,
+                0.25 + (f * 0.85)
+            )
+
+            -- Нижний кончик длинного махового пера
+            local featherLen = 1.35 + math.sin(f * math.pi) * 1.15
+            local tipLocal = Vector3.new(
+                side * (0.55 + f * 4.25),
+                topLocal.Y - featherLen - (f * 0.35),
+                topLocal.Z + 0.35 + (f * 0.25)
+            )
+
+            local topWorld = wingRootCF:PointToWorldSpace(topLocal)
+            local tipWorld = wingRootCF:PointToWorldSpace(tipLocal)
+
+            -- 1. Внутренний слой (полупрозрачное перо от плеча)
+            local pShoulder, visS = Camera:WorldToViewportPoint(shoulderWorld)
+            local pTop, visT = Camera:WorldToViewportPoint(topWorld)
+            local pTip, visP = Camera:WorldToViewportPoint(tipWorld)
+
+            if visS and visT and visP and pShoulder.Z > 0 and pTop.Z > 0 and pTip.Z > 0 then
+                if not WingTriangles[triIdx] then
                     local ok, tri = pcall(Drawing.new, "Triangle")
                     if ok and tri then
                         tri.Filled = true
-                        tri.Transparency = 0.5
-                        WingTriangles[triIndex] = tri
+                        WingTriangles[triIdx] = tri
                     end
                 end
-                local tri = WingTriangles[triIndex]
+                local tri = WingTriangles[triIdx]
                 if tri then
-                    tri.PointA = Vector2.new(p1.X, p1.Y)
-                    tri.PointB = Vector2.new(p2.X, p2.Y)
-                    tri.PointC = Vector2.new(p3.X, p3.Y)
-                    tri.Color = Settings.RainbowESP and rainbowColor or Settings.AccentColor
+                    tri.PointA = Vector2.new(pShoulder.X, pShoulder.Y)
+                    tri.PointB = Vector2.new(pTop.X, pTop.Y)
+                    tri.PointC = Vector2.new(pTip.X, pTip.Y)
+                    tri.Color = baseColor:Lerp(tipColor, f)
+                    tri.Transparency = 0.28 + (f * 0.14)
                     tri.Visible = true
-                    triIndex = triIndex + 1
+                    triIdx = triIdx + 1
+                end
+
+                -- 2. Внешний веерный сегмент между соседними перьями
+                if prevTopWorld and prevTipWorld then
+                    local pPrevTop, visPT = Camera:WorldToViewportPoint(prevTopWorld)
+                    local pPrevTip, visPP = Camera:WorldToViewportPoint(prevTipWorld)
+                    if visPT and visPP and pPrevTop.Z > 0 and pPrevTip.Z > 0 then
+                        if not WingTriangles[triIdx] then
+                            local ok, tri2 = pcall(Drawing.new, "Triangle")
+                            if ok and tri2 then
+                                tri2.Filled = true
+                                WingTriangles[triIdx] = tri2
+                            end
+                        end
+                        local tri2 = WingTriangles[triIdx]
+                        if tri2 then
+                            tri2.PointA = Vector2.new(pPrevTop.X, pPrevTop.Y)
+                            tri2.PointB = Vector2.new(pTop.X, pTop.Y)
+                            tri2.PointC = Vector2.new(pTip.X, pTip.Y)
+                            tri2.Color = tipColor
+                            tri2.Transparency = 0.42
+                            tri2.Visible = true
+                            triIdx = triIdx + 1
+                        end
+
+                        -- Неоновая обводка кончиков перьев
+                        if not WingLines[lineIdx] then
+                            local ok, ln = pcall(Drawing.new, "Line")
+                            if ok and ln then
+                                ln.Thickness = 1.6
+                                ln.Transparency = 0.85
+                                WingLines[lineIdx] = ln
+                            end
+                        end
+                        local ln = WingLines[lineIdx]
+                        if ln then
+                            ln.From = Vector2.new(pPrevTip.X, pPrevTip.Y)
+                            ln.To = Vector2.new(pTip.X, pTip.Y)
+                            ln.Color = Color3.fromRGB(240, 250, 255):Lerp(tipColor, 0.45)
+                            ln.Visible = true
+                            lineIdx = lineIdx + 1
+                        end
+                    end
                 end
             end
+
+            prevTopWorld = topWorld
+            prevTipWorld = tipWorld
         end
     end
-    for i = triIndex, #WingTriangles do
+
+    for i = triIdx, #WingTriangles do
         if WingTriangles[i] then WingTriangles[i].Visible = false end
+    end
+    for i = lineIdx, #WingLines do
+        if WingLines[i] then WingLines[i].Visible = false end
     end
 end
 
@@ -1011,10 +1127,12 @@ end
 
 -- Заполнение вкладок
 pcall(function()
-    -- COMBAT (Hookmetamethod Silent Aim + Aimbot)
+    -- COMBAT (Hookmetamethod Silent Aim + Aimbot + Выбор Players / NPCs)
     CreateToggle(CombatPage, "Silent Aim (Raycast Hook)", "SilentAim")
     CreateSlider(CombatPage, "Silent Hit Chance (%)", "SilentHitChance", 10, 100, 5)
     CreateToggle(CombatPage, "Camera Aimbot", "Aimbot")
+    CreateToggle(CombatPage, "Aim At Players", "AimPlayers")
+    CreateToggle(CombatPage, "Aim At NPCs (Animals/Bots)", "AimNPCs")
     CreateToggle(CombatPage, "Wall Check", "AimbotWallCheck")
     CreateToggle(CombatPage, "Show FOV Circle", "ShowFOV", function(s) FOVFrame.Visible = s end)
     CreateToggle(CombatPage, "Rainbow FOV", "RainbowFOV")
@@ -1041,6 +1159,7 @@ pcall(function()
     CreateToggle(VisualPage, "ESP Nuar Badge", "ESPUserTag")
     CreateToggle(VisualPage, "Rainbow ESP", "RainbowESP")
     CreateSlider(VisualPage, "ESP Distance", "ESPDistance", 100, 5000, 50)
+    CreateToggle(VisualPage, "Horse / Mount ESP", "ESPHorse")
     CreateToggle(VisualPage, "Loot & Crates ESP", "ESPItem")
     CreateToggle(VisualPage, "Animals & Mutants ESP", "ESPNPC")
     CreateToggle(VisualPage, "Ores & Wood ESP", "ESPResource")
@@ -1383,8 +1502,8 @@ local function GetVagrantWeapon(char)
     return "Bare Hands"
 end
 
--- World / Loot / NPC ESP
-local ItemCache, ResourceCache, NPCCache = {}, {}, {}
+-- World / Loot / NPC / Horse ESP
+local ItemCache, ResourceCache, NPCCache, HorseCache = {}, {}, {}, {}
 task.spawn(function()
     while task.wait(0.9) do
         local localChar = LocalPlayer.Character
@@ -1472,6 +1591,54 @@ task.spawn(function()
             end
         end
 
+        -- Horse / Mount ESP
+        if not Settings.ESPHorse then
+            for _, gui in pairs(HorseCache) do gui:Destroy() end
+            table.clear(HorseCache)
+        elseif localHRP then
+            for _, model in ipairs(workspace:GetDescendants()) do
+                if model:IsA("Model") and model ~= localChar and not Players:GetPlayerFromCharacter(model) then
+                    local n = model.Name:lower()
+                    local isHorseName = n:find("horse") or n:find("rider") or n:find("mount") or n:find("steed") or n:find("pony") or n:find("mustang")
+                    local hasSeat = model:FindFirstChildWhichIsA("Seat", true) or model:FindFirstChildWhichIsA("VehicleSeat", true)
+                    local hum = model:FindFirstChildOfClass("Humanoid")
+                    if isHorseName or (hasSeat and hum) then
+                        local part = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart")
+                        if part then
+                            local dist = math.floor((localHRP.Position - part.Position).Magnitude)
+                            if dist <= Settings.ESPDistance then
+                                if not HorseCache[model] then
+                                    local gui = Instance.new("BillboardGui")
+                                    gui.AlwaysOnTop = true
+                                    gui.Size = UDim2.new(0, 160, 0, 28)
+                                    gui.StudsOffset = Vector3.new(0, 3, 0)
+                                    gui.Adornee = part
+                                    local txt = Instance.new("TextLabel")
+                                    txt.Size = UDim2.new(1, 0, 1, 0)
+                                    txt.BackgroundTransparency = 1
+                                    txt.TextColor3 = Color3.fromRGB(255, 175, 55)
+                                    txt.TextStrokeTransparency = 0.25
+                                    txt.TextSize = 10
+                                    txt.Font = Enum.Font.GothamBold
+                                    txt.Parent = gui
+                                    gui.Parent = model
+                                    HorseCache[model] = gui
+                                end
+                                local lbl = HorseCache[model]:FindFirstChildOfClass("TextLabel")
+                                if lbl then
+                                    local hpStr = hum and string.format(" | %d HP", math.floor(hum.Health)) or ""
+                                    lbl.Text = string.format("🐎 %s%s [%dm]", model.Name, hpStr, dist)
+                                end
+                            elseif HorseCache[model] then
+                                HorseCache[model]:Destroy()
+                                HorseCache[model] = nil
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
         if not Settings.ESPNPC then
             for _, gui in pairs(NPCCache) do gui:Destroy() end
             table.clear(NPCCache)
@@ -1516,7 +1683,7 @@ task.spawn(function()
     end
 end)
 
--- Triggerbot
+-- Triggerbot (учитывает AimPlayers и AimNPCs)
 local triggerbotActive = false
 task.spawn(function()
     while task.wait(0.02) do
@@ -1531,12 +1698,15 @@ task.spawn(function()
                 if res and res.Instance then
                     local tChar = res.Instance:FindFirstAncestorOfClass("Model")
                     if tChar and tChar ~= LocalPlayer.Character then
-                        local tHum = tChar:FindFirstChildOfClass("Humanoid")
-                        if tHum and tHum.Health > 0 then
-                            triggerbotActive = true
-                            tool:Activate()
-                            task.wait(Settings.TriggerbotDelay or 0.05)
-                            triggerbotActive = false
+                        local isPlr = Players:GetPlayerFromCharacter(tChar) ~= nil
+                        if (isPlr and Settings.AimPlayers) or (not isPlr and Settings.AimNPCs) then
+                            local tHum = tChar:FindFirstChildOfClass("Humanoid")
+                            if tHum and tHum.Health > 0 then
+                                triggerbotActive = true
+                                tool:Activate()
+                                task.wait(Settings.TriggerbotDelay or 0.05)
+                                triggerbotActive = false
+                            end
                         end
                     end
                 end
